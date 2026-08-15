@@ -100,6 +100,14 @@
         <input type="range" id="setConfirm" min="1" max="5" />
         <span id="setConfirmVal"></span>
       </label>
+      <label>Vitesse considérée comme "conduite" (km/h)
+        <input type="range" id="setDrivingSpeed" min="10" max="40" step="1" />
+        <span id="setDrivingSpeedVal"></span>
+      </label>
+      <label>Minutes à l'arrêt avant de considérer "stationné"
+        <input type="range" id="setStoppedMinutes" min="1" max="5" step="1" />
+        <span id="setStoppedMinutesVal"></span>
+      </label>
       <label>Tarif par défaut (€/h, hors zone connue)
         <input type="number" id="setDefaultTariff" min="0" step="0.1" />
       </label>
@@ -116,6 +124,13 @@
         estime le coût selon les zones que vous avez définies ou importées, et vous rappelle de payer
         via votre moyen habituel (horodateur, appli type PayByPhone, etc.), puis arrête le suivi
         automatiquement quand vous partez.
+      </p>
+      <p class="hint">
+        <strong>Comment le suivi démarre automatiquement :</strong> l'app estime que vous conduisez à
+        partir de votre vitesse GPS, puis que vous venez de vous garer dès que vous êtes à l'arrêt depuis
+        quelques minutes après avoir roulé. Si cet arrêt est dans une zone payante connue, le suivi démarre
+        tout seul. (Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web, sur
+        aucun téléphone — voir le README pour le détail technique.)
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)

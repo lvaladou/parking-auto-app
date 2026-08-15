@@ -14,6 +14,8 @@ const DEFAULT_SETTINGS = {
   defaultTariffPerHour: 2.5, // used when no zone matched the parked position
   notificationsEnabled: true,
   watchAccuracy: "high", // "high" | "balanced"
+  drivingSpeedKmh: 20, // sustained speed above this = "driving" (walking tops out ~7, cycling ~20)
+  stoppedConfirmMinutes: 2, // minutes stationary after driving before considered "parked"
 };
 
 const Store = {

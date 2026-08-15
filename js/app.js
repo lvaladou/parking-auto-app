@@ -7,6 +7,17 @@ let overThresholdStreak = 0;
 let dismissedZoneAlert = null; // zone id dismissed for current idle stretch
 let timerInterval = null;
 
+// ---------- Motion detection (GPS-speed based "driving" vs "parked") ----------
+// No Bluetooth, no accelerometer — just consecutive GPS fixes. This is the only
+// signal a PWA can rely on identically on iPhone and Android (see README).
+const STOPPED_SPEED_KMH = 4; // below this, considered stationary (walking pace and below)
+const MIN_DRIVING_SECONDS = 25; // sustained speed above threshold before we trust it as "driving"
+let lastFix = null; // { position, time } of the previous GPS reading
+let motionState = "unknown"; // "unknown" | "driving" | "stationary"
+let drivingSinceTs = null;
+let stoppedSinceTs = null;
+let hasBeenDrivingConfirmed = false; // true once MIN_DRIVING_SECONDS of driving speed observed
+
 document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
@@ -42,6 +53,7 @@ function cacheEls() {
     "zoneTariff", "zoneFreeMin", "zoneDays", "zoneStart", "zoneEnd", "importFile",
     "historyList", "historyTotal",
     "setThreshold", "setThresholdVal", "setConfirm", "setConfirmVal",
+    "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedMinutes", "setStoppedMinutesVal",
     "setDefaultTariff", "setNotif", "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
 }
@@ -100,13 +112,84 @@ function onPositionError(err) {
 function onPosition(pos) {
   els.permissionsCard.classList.add("hidden");
   lastPosition = [pos.coords.latitude, pos.coords.longitude];
-  const current = Store.getCurrentSession();
+  const now = Date.now();
 
+  updateMotionState(pos, lastPosition, now);
+
+  const current = Store.getCurrentSession();
   if (current) {
     checkLeaveCondition(current, lastPosition);
   } else {
     checkZoneEntry(lastPosition);
   }
+
+  lastFix = { position: lastPosition, time: now };
+}
+
+/**
+ * Updates the driving/stationary state machine from the latest GPS fix and,
+ * on a confirmed "was driving, now stopped" transition, fires the probable-
+ * parking event (auto-starts tracking if we're in a known paid zone).
+ */
+function updateMotionState(pos, position, now) {
+  // Prefer the browser-reported speed (m/s) when available and plausible —
+  // it's usually smoother than a two-fix estimate. Fall back to computing it
+  // from the previous fix otherwise.
+  let speedKmh = null;
+  if (typeof pos.coords.speed === "number" && pos.coords.speed >= 0) {
+    speedKmh = pos.coords.speed * 3.6;
+  } else if (lastFix) {
+    speedKmh = speedKmhBetween(lastFix, { position, time: now });
+  }
+  if (speedKmh === null) return; // not enough data yet
+
+  const settings = Store.getSettings();
+
+  if (speedKmh >= settings.drivingSpeedKmh) {
+    if (motionState !== "driving") {
+      motionState = "driving";
+      drivingSinceTs = now;
+    }
+    stoppedSinceTs = null;
+    if (!hasBeenDrivingConfirmed && now - drivingSinceTs >= MIN_DRIVING_SECONDS * 1000) {
+      hasBeenDrivingConfirmed = true;
+    }
+    // Resuming driving is a strong, fast signal that an active session should end
+    // (complements the distance-based check, which can lag with noisy GPS).
+    const current = Store.getCurrentSession();
+    if (current && hasBeenDrivingConfirmed) {
+      endSession(current, "auto-drive");
+    }
+  } else if (speedKmh <= STOPPED_SPEED_KMH) {
+    if (motionState !== "stationary") {
+      motionState = "stationary";
+      stoppedSinceTs = now;
+    } else if (
+      hasBeenDrivingConfirmed &&
+      stoppedSinceTs &&
+      now - stoppedSinceTs >= settings.stoppedConfirmMinutes * 60000 &&
+      !Store.getCurrentSession()
+    ) {
+      handleProbableParkEvent(position);
+      hasBeenDrivingConfirmed = false; // require a fresh driving phase before firing again
+    }
+  }
+  // Speed between the two thresholds is ambiguous (traffic light, slow street) —
+  // deliberately keep the current state (hysteresis) rather than flip-flopping.
+}
+
+/** Fired once when the driving→stopped transition completes. */
+function handleProbableParkEvent(position) {
+  const zones = Store.getZones();
+  const now = new Date();
+  const match = zones.find((z) => isInsideZone(position, z) && isZoneActiveNow(z, now));
+  if (match) {
+    startSession(match.id);
+    notify("Stationnement détecté", `Suivi démarré automatiquement — ${match.name}`);
+  }
+  // Outside a known zone we can't guess a tariff, so we deliberately don't
+  // auto-start: the manual "Je me gare ici" button on the home screen stays
+  // the fallback there.
 }
 
 // ---------- Feature 2: detect entering a paid zone while idle ----------
@@ -174,6 +257,7 @@ function startSession(zoneId = null) {
   };
   Store.setCurrentSession(session);
   overThresholdStreak = 0;
+  hasBeenDrivingConfirmed = false; // require a fresh driving phase before auto-ending
   showParkedUI(session);
 }
 
@@ -386,10 +470,14 @@ function renderHistory() {
     div.className = "list-item";
     const date = new Date(s.startedAt).toLocaleString("fr-FR");
     const mins = Math.round(s.durationMs / 60000);
+    const endLabel =
+      s.endReason === "auto-gps" ? "arrêt auto (distance)"
+      : s.endReason === "auto-drive" ? "arrêt auto (redémarrage)"
+      : "arrêt manuel";
     div.innerHTML = `
       <div>
         <strong>${escapeHtml(s.zoneName || "Zone inconnue")}</strong>
-        <div class="meta">${date} · ${mins} min · ${(s.estimatedCost || 0).toFixed(2)} € · ${s.endReason === "auto-gps" ? "arrêt auto" : "arrêt manuel"}</div>
+        <div class="meta">${date} · ${mins} min · ${(s.estimatedCost || 0).toFixed(2)} € · ${endLabel}</div>
       </div>
     `;
     els.historyList.appendChild(div);
@@ -400,6 +488,8 @@ function renderHistory() {
 function wireSettingsTab() {
   els.setThreshold.addEventListener("input", saveSettingsFromForm);
   els.setConfirm.addEventListener("input", saveSettingsFromForm);
+  els.setDrivingSpeed.addEventListener("input", saveSettingsFromForm);
+  els.setStoppedMinutes.addEventListener("input", saveSettingsFromForm);
   els.setDefaultTariff.addEventListener("change", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
 
@@ -428,6 +518,10 @@ function loadSettingsIntoForm() {
   els.setThresholdVal.textContent = `${s.leaveThresholdMeters} m`;
   els.setConfirm.value = s.confirmReadings;
   els.setConfirmVal.textContent = s.confirmReadings;
+  els.setDrivingSpeed.value = s.drivingSpeedKmh;
+  els.setDrivingSpeedVal.textContent = `${s.drivingSpeedKmh} km/h`;
+  els.setStoppedMinutes.value = s.stoppedConfirmMinutes;
+  els.setStoppedMinutesVal.textContent = `${s.stoppedConfirmMinutes} min`;
   els.setDefaultTariff.value = s.defaultTariffPerHour;
   els.setNotif.checked = s.notificationsEnabled;
 }
@@ -436,6 +530,8 @@ function saveSettingsFromForm() {
   const settings = {
     leaveThresholdMeters: Number(els.setThreshold.value),
     confirmReadings: Number(els.setConfirm.value),
+    drivingSpeedKmh: Number(els.setDrivingSpeed.value),
+    stoppedConfirmMinutes: Number(els.setStoppedMinutes.value),
     defaultTariffPerHour: Number(els.setDefaultTariff.value),
     notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
@@ -443,6 +539,8 @@ function saveSettingsFromForm() {
   Store.setSettings(settings);
   els.setThresholdVal.textContent = `${settings.leaveThresholdMeters} m`;
   els.setConfirmVal.textContent = settings.confirmReadings;
+  els.setDrivingSpeedVal.textContent = `${settings.drivingSpeedKmh} km/h`;
+  els.setStoppedMinutesVal.textContent = `${settings.stoppedConfirmMinutes} min`;
 }
 
 // ---------- Utils ----------

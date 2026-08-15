@@ -29,12 +29,52 @@ restent en local sur l'appareil (`localStorage`), il n'y a ni compte ni serveur.
    de votre ville — cherchez "stationnement payant").
 4. Sur l'écran **Accueil** : si vous entrez dans une zone payante pendant les
    horaires payants, une bannière propose de démarrer le suivi. Vous pouvez
-   aussi démarrer manuellement avec "Je me gare ici".
+   aussi démarrer manuellement avec "Je me gare ici". Et si l'app détecte que
+   vous veniez de conduire puis que vous êtes à l'arrêt dans une zone payante
+   connue, elle **démarre le suivi toute seule** (voir "Détection du
+   déplacement" ci-dessous) — pas besoin d'appuyer sur un bouton.
 5. Le suivi s'arrête **automatiquement** dès que vous vous éloignez de la
    place (distance configurable dans **Réglages**, 60 m par défaut, avec
    confirmation sur plusieurs lectures GPS pour éviter les faux positifs liés
-   au bruit GPS).
-6. **Historique** liste les stationnements passés avec durée et coût estimé.
+   au bruit GPS), ou dès que l'app détecte que vous avez recommencé à rouler
+   (déclencheur plus rapide, utile quand le GPS met du temps à confirmer la
+   distance, par ex. en sortie de parking couvert).
+6. **Historique** liste les stationnements passés avec durée, coût estimé, et
+   la façon dont le suivi s'est terminé (auto ou manuel).
+
+## Détection du déplacement (conduite → stationné)
+
+Pas de Bluetooth ni de capteur de mouvement : uniquement les positions GPS
+successives. **Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web
+Bluetooth utilisable dans un navigateur ne couvre que le Bluetooth basse
+consommation (BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio
+d'une voiture utilise le Bluetooth classique (profils A2DP/HFP), qui est
+invisible pour n'importe quelle page web, sur iPhone comme sur Android. Ce
+n'est possible qu'en app native (API Bluetooth classique côté Android,
+changement de route audio `AVAudioSession` côté iOS) — hors périmètre de
+cette PWA.
+
+À la place, l'app déduit le déplacement de la vitesse entre deux positions
+GPS successives (`coords.speed` quand le téléphone le fournit, sinon calculée
+à partir de la distance/temps entre deux relevés) :
+
+- Vitesse soutenue au-dessus du seuil "conduite" (20 km/h par défaut, réglable)
+  pendant au moins ~25 secondes → l'app considère que vous conduisez.
+- Vitesse retombée sous ~4 km/h et **restée** ainsi pendant le nombre de
+  minutes réglé ("Minutes à l'arrêt avant de considérer stationné", 2 min par
+  défaut) après une phase de conduite confirmée → probable stationnement.
+  Si ce point est dans une zone payante active, le suivi démarre tout seul.
+- Une reprise de vitesse "conduite" pendant un suivi actif termine
+  immédiatement la session (vous avez clairement redémarré).
+- Entre les deux seuils (arrêt à un feu, trafic dense), l'état ne change pas :
+  ça évite les faux déclenchements.
+
+Limites assumées : un très long arrêt en circulation dense pourrait, en
+théorie, être pris pour un stationnement si son immobilité dépasse le délai
+réglé *et* tombe dans une zone payante — réduire le délai de confirmation
+augmente ce risque, l'augmenter réduit la réactivité. Une bicyclette rapide
+pourrait aussi être classée "conduite". Ajustez les seuils dans **Réglages**
+selon votre usage.
 
 ## Déploiement (GitHub Pages)
 

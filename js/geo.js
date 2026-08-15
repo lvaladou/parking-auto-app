@@ -66,6 +66,27 @@ function estimateCost(zone, durationMs) {
   return Math.round(cost * 100) / 100;
 }
 
+/**
+ * Speed in km/h between two GPS fixes `{ position: [lat, lon], time: <ms epoch> }`.
+ * Used to infer "driving" vs "stationary" without any Bluetooth/motion sensor —
+ * plain GPS deltas, which is the only signal a PWA can rely on on every platform.
+ * Returns null when the elapsed time is too small to give a meaningful reading
+ * (avoids division-by-near-zero spikes from back-to-back GPS callbacks).
+ */
+function speedKmhBetween(prev, curr) {
+  const elapsedSec = (curr.time - prev.time) / 1000;
+  if (elapsedSec < 1) return null;
+  const meters = distanceMeters(prev.position, curr.position);
+  return (meters / elapsedSec) * 3.6;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { distanceMeters, pointInPolygon, isInsideZone, isZoneActiveNow, estimateCost };
+  module.exports = {
+    distanceMeters,
+    pointInPolygon,
+    isInsideZone,
+    isZoneActiveNow,
+    estimateCost,
+    speedKmhBetween,
+  };
 }
