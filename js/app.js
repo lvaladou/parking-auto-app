@@ -1,22 +1,16 @@
-// Main controller: geolocation watch, session lifecycle, zone alerts, UI wiring.
+// Main controller: geolocation watch, UI wiring, persistence, notifications.
+// All parking decision logic (driving/stationary detection, zone matching,
+// session start/end) lives in js/engine.js and is shared verbatim with the
+// scenario simulator (simulate.html) — this file only wires that engine to
+// the DOM, localStorage and the Notification API.
 
 const els = {};
 let watchId = null;
 let lastPosition = null;
-let overThresholdStreak = 0;
 let dismissedZoneAlert = null; // zone id dismissed for current idle stretch
+let lastAlertedZoneId = null; // avoids re-notifying on every GPS fix while still in the same zone
 let timerInterval = null;
-
-// ---------- Motion detection (GPS-speed based "driving" vs "parked") ----------
-// No Bluetooth, no accelerometer — just consecutive GPS fixes. This is the only
-// signal a PWA can rely on identically on iPhone and Android (see README).
-const STOPPED_SPEED_KMH = 4; // below this, considered stationary (walking pace and below)
-const MIN_DRIVING_SECONDS = 25; // sustained speed above threshold before we trust it as "driving"
-let lastFix = null; // { position, time } of the previous GPS reading
-let motionState = "unknown"; // "unknown" | "driving" | "stationary"
-let drivingSinceTs = null;
-let stoppedSinceTs = null;
-let hasBeenDrivingConfirmed = false; // true once MIN_DRIVING_SECONDS of driving speed observed
+let engine = null;
 
 document.addEventListener("DOMContentLoaded", init);
 
@@ -31,6 +25,14 @@ async function init() {
   loadSettingsIntoForm();
   renderZonesList();
   renderHistory();
+
+  engine = new ParkingEngine({
+    getZones: Store.getZones,
+    getSettings: Store.getSettings,
+    getCurrentSession: Store.getCurrentSession,
+    setCurrentSession: Store.setCurrentSession,
+    onEvent: handleEngineEvent,
+  });
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW registration failed", e));
@@ -112,192 +114,72 @@ function onPositionError(err) {
 function onPosition(pos) {
   els.permissionsCard.classList.add("hidden");
   lastPosition = [pos.coords.latitude, pos.coords.longitude];
-  const now = Date.now();
-
-  updateMotionState(pos, lastPosition, now);
-
-  const current = Store.getCurrentSession();
-  if (current) {
-    checkLeaveCondition(current, lastPosition);
-  } else {
-    checkZoneEntry(lastPosition);
-  }
-
-  lastFix = { position: lastPosition, time: now };
+  const speedMps = typeof pos.coords.speed === "number" ? pos.coords.speed : null;
+  engine.feedPosition(lastPosition, Date.now(), speedMps);
 }
 
-/**
- * Updates the driving/stationary state machine from the latest GPS fix and,
- * on a confirmed "was driving, now stopped" transition, fires the probable-
- * parking event (auto-starts tracking if we're in a known paid zone).
- */
-function updateMotionState(pos, position, now) {
-  // Prefer the browser-reported speed (m/s) when available and plausible —
-  // it's usually smoother than a two-fix estimate. Fall back to computing it
-  // from the previous fix otherwise.
-  let speedKmh = null;
-  if (typeof pos.coords.speed === "number" && pos.coords.speed >= 0) {
-    speedKmh = pos.coords.speed * 3.6;
-  } else if (lastFix) {
-    speedKmh = speedKmhBetween(lastFix, { position, time: now });
-  }
-  if (speedKmh === null) return; // not enough data yet
-
-  const settings = Store.getSettings();
-
-  if (speedKmh >= settings.drivingSpeedKmh) {
-    if (motionState !== "driving") {
-      motionState = "driving";
-      drivingSinceTs = now;
+// ---------- Engine events -> UI/storage/notifications ----------
+function handleEngineEvent(event) {
+  switch (event.type) {
+    case "zoneStatus": {
+      const zone = event.zone;
+      if (zone && zone.id !== dismissedZoneAlert) {
+        els.zoneAlertText.textContent = `Vous êtes dans une zone payante : ${zone.name} — ${zone.tariff.perHour.toFixed(2)} €/h.`;
+        els.zoneAlert.classList.remove("hidden");
+        els.zoneAlert.dataset.zoneId = zone.id;
+        if (lastAlertedZoneId !== zone.id) {
+          notify("Zone de stationnement payant", `${zone.name} — ${zone.tariff.perHour.toFixed(2)} €/h`);
+          lastAlertedZoneId = zone.id;
+        }
+      } else {
+        els.zoneAlert.classList.add("hidden");
+        if (!zone) lastAlertedZoneId = null;
+      }
+      break;
     }
-    stoppedSinceTs = null;
-    if (!hasBeenDrivingConfirmed && now - drivingSinceTs >= MIN_DRIVING_SECONDS * 1000) {
-      hasBeenDrivingConfirmed = true;
+    case "distance":
+      els.distanceInfo.textContent = `Distance depuis la place : ${Math.round(event.meters)} m`;
+      break;
+    case "sessionStarted":
+      els.zoneAlert.classList.add("hidden");
+      showParkedUI(event.session);
+      if (event.trigger === "motion-auto") {
+        notify("Stationnement détecté", `Suivi démarré automatiquement — ${event.zone ? event.zone.name : ""}`);
+      }
+      break;
+    case "sessionEnded": {
+      Store.addSession(event.record);
+      dismissedZoneAlert = null;
+      lastAlertedZoneId = null;
+      showIdleUI();
+      renderHistory();
+      const mins = Math.round(event.record.durationMs / 60000);
+      notify(
+        "Stationnement terminé",
+        `Durée : ${mins} min — Coût estimé : ${event.record.estimatedCost.toFixed(2)} €. N'oubliez pas de régler si ce n'est pas déjà fait.`
+      );
+      break;
     }
-    // Resuming driving is a strong, fast signal that an active session should end
-    // (complements the distance-based check, which can lag with noisy GPS).
-    const current = Store.getCurrentSession();
-    if (current && hasBeenDrivingConfirmed) {
-      endSession(current, "auto-drive");
-    }
-  } else if (speedKmh <= STOPPED_SPEED_KMH) {
-    if (motionState !== "stationary") {
-      motionState = "stationary";
-      stoppedSinceTs = now;
-    } else if (
-      hasBeenDrivingConfirmed &&
-      stoppedSinceTs &&
-      now - stoppedSinceTs >= settings.stoppedConfirmMinutes * 60000 &&
-      !Store.getCurrentSession()
-    ) {
-      handleProbableParkEvent(position);
-      hasBeenDrivingConfirmed = false; // require a fresh driving phase before firing again
-    }
-  }
-  // Speed between the two thresholds is ambiguous (traffic light, slow street) —
-  // deliberately keep the current state (hysteresis) rather than flip-flopping.
-}
-
-/** Fired once when the driving→stopped transition completes. */
-function handleProbableParkEvent(position) {
-  const zones = Store.getZones();
-  const now = new Date();
-  const match = zones.find((z) => isInsideZone(position, z) && isZoneActiveNow(z, now));
-  if (match) {
-    startSession(match.id);
-    notify("Stationnement détecté", `Suivi démarré automatiquement — ${match.name}`);
-  }
-  // Outside a known zone we can't guess a tariff, so we deliberately don't
-  // auto-start: the manual "Je me gare ici" button on the home screen stays
-  // the fallback there.
-}
-
-// ---------- Feature 2: detect entering a paid zone while idle ----------
-function checkZoneEntry(position) {
-  const zones = Store.getZones();
-  const now = new Date();
-  const match = zones.find(
-    (z) => isInsideZone(position, z) && isZoneActiveNow(z, now) && z.id !== dismissedZoneAlert
-  );
-
-  if (match) {
-    els.zoneAlertText.textContent = `Vous êtes dans une zone payante : ${match.name} — ${match.tariff.perHour.toFixed(2)} €/h.`;
-    els.zoneAlert.classList.remove("hidden");
-    els.zoneAlert.dataset.zoneId = match.id;
-    notify("Zone de stationnement payant", `${match.name} — ${match.tariff.perHour.toFixed(2)} €/h`);
-  } else {
-    els.zoneAlert.classList.add("hidden");
+    default:
+      break; // "probableParkNoZone": nothing to do yet outside a known zone.
   }
 }
 
-// ---------- Feature 1: detect leaving the parked spot ----------
-function checkLeaveCondition(session, position) {
-  const dist = distanceMeters(position, session.startPosition);
-  const settings = Store.getSettings();
-  els.distanceInfo.textContent = `Distance depuis la place : ${Math.round(dist)} m`;
-
-  if (dist > settings.leaveThresholdMeters) {
-    overThresholdStreak++;
-    if (overThresholdStreak >= settings.confirmReadings) {
-      endSession(session, "auto-gps");
-    }
-  } else {
-    overThresholdStreak = 0;
-  }
-}
-
-// ---------- Session lifecycle ----------
+// ---------- Session lifecycle (UI-triggered) ----------
 function wireHomeActions() {
-  els.startBtn.addEventListener("click", () => startSession());
+  els.startBtn.addEventListener("click", () => engine.startSession(null, "manual"));
   els.stopBtn.addEventListener("click", () => {
     const current = Store.getCurrentSession();
-    if (current) endSession(current, "manual");
+    if (current) engine.endSession(current, "manual");
   });
   els.zoneAlertStart.addEventListener("click", () => {
     const zoneId = els.zoneAlert.dataset.zoneId;
-    startSession(zoneId);
-    els.zoneAlert.classList.add("hidden");
+    engine.startSession(zoneId, "zone-banner");
   });
   els.zoneAlertDismiss.addEventListener("click", () => {
     dismissedZoneAlert = els.zoneAlert.dataset.zoneId;
     els.zoneAlert.classList.add("hidden");
   });
-}
-
-function startSession(zoneId = null) {
-  if (!lastPosition) {
-    alert("Position GPS non disponible pour le moment. Réessayez dans quelques secondes.");
-    return;
-  }
-  const session = {
-    id: `s_${Date.now()}`,
-    startedAt: new Date().toISOString(),
-    startPosition: lastPosition,
-    zoneId: zoneId || matchZoneId(lastPosition),
-  };
-  Store.setCurrentSession(session);
-  overThresholdStreak = 0;
-  hasBeenDrivingConfirmed = false; // require a fresh driving phase before auto-ending
-  showParkedUI(session);
-}
-
-function matchZoneId(position) {
-  const zones = Store.getZones();
-  const now = new Date();
-  const match = zones.find((z) => isInsideZone(position, z) && isZoneActiveNow(z, now));
-  return match ? match.id : null;
-}
-
-function endSession(session, reason) {
-  const zones = Store.getZones();
-  const zone = zones.find((z) => z.id === session.zoneId) || null;
-  const durationMs = Date.now() - new Date(session.startedAt).getTime();
-  const settings = Store.getSettings();
-  const cost = zone
-    ? estimateCost(zone, durationMs)
-    : Math.round(((durationMs / 3600000) * settings.defaultTariffPerHour) * 100) / 100;
-
-  const record = {
-    ...session,
-    endedAt: new Date().toISOString(),
-    endReason: reason,
-    durationMs,
-    estimatedCost: cost,
-    zoneName: zone ? zone.name : null,
-  };
-  Store.addSession(record);
-  Store.setCurrentSession(null);
-  overThresholdStreak = 0;
-  dismissedZoneAlert = null;
-
-  const mins = Math.round(durationMs / 60000);
-  notify(
-    "Stationnement terminé",
-    `Durée : ${mins} min — Coût estimé : ${cost.toFixed(2)} €. N'oubliez pas de régler si ce n'est pas déjà fait.`
-  );
-
-  showIdleUI();
-  renderHistory();
 }
 
 function showParkedUI(session) {

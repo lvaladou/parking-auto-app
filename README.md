@@ -76,6 +76,19 @@ augmente ce risque, l'augmenter réduit la réactivité. Une bicyclette rapide
 pourrait aussi être classée "conduite". Ajustez les seuils dans **Réglages**
 selon votre usage.
 
+## Simulateur de scénario (`simulate.html`)
+
+Pour tester sans se déplacer réellement : ouvrez **Simulateur de scénario**
+depuis l'écran d'accueil (ou `simulate.html` directement). Vous construisez un
+trajet — point de départ, puis des étapes "🚗 Rouler vers…" (destination +
+vitesse) et "⏸️ Rester à l'arrêt…" (durée) — et le simulateur l'exécute sur une
+horloge virtuelle à travers le **même moteur de décision que l'app réelle**
+(`js/engine.js`, partagé entre les deux), pas une resimulation approximative :
+mêmes zones, mêmes réglages, mêmes seuils. Le résultat affiche un journal
+horodaté (entrées/sorties de zone, démarrages/arrêts automatiques et leur
+déclencheur, coût estimé). Il n'écrit jamais dans votre session ou historique
+réels — seules vos zones et réglages existants sont lus.
+
 ## Déploiement (GitHub Pages)
 
 Le dossier racine est un site statique autonome (pas de build). Pour
@@ -110,12 +123,15 @@ l'installer sur téléphone :
 ## Structure
 
 ```
-index.html            UI principale (single page, onglets JS)
-css/style.css          styles (clair/sombre auto)
-js/geo.js               distance, geofencing, calcul de coût
-js/store.js             persistance locale (zones, historique, réglages)
-js/app.js               logique applicative + câblage UI
-data/zones-sample.json  zones de démonstration (Paris, Lyon) — à supprimer/adapter
-manifest.webmanifest    métadonnées PWA (installation écran d'accueil)
-sw.js                    service worker (cache hors-ligne de l'app shell)
+index.html               UI principale (single page, onglets JS)
+simulate.html             simulateur de scénario (voir ci-dessus)
+css/style.css             styles (clair/sombre auto)
+js/geo.js                 distance, geofencing, vitesse, calcul de coût
+js/engine.js               moteur de décision (partagé app réelle + simulateur)
+js/store.js                persistance locale (zones, historique, réglages)
+js/app.js                  câblage UI de l'app réelle (géoloc, DOM, notifications)
+js/simulate.js              câblage UI du simulateur (horloge virtuelle)
+data/zones-sample.json    zones de démonstration (Paris, Lyon, Bruxelles-approx) — à adapter
+manifest.webmanifest      métadonnées PWA (installation écran d'accueil)
+sw.js                      service worker (cache hors-ligne de l'app shell)
 ```
