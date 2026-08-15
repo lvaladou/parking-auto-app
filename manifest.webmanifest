@@ -1,0 +1,14 @@
+{
+  "name": "Parking Auto",
+  "short_name": "Parking",
+  "description": "Détecte automatiquement votre départ et vous alerte dans les zones de stationnement payant.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1115",
+  "theme_color": "#1b6fd6",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
