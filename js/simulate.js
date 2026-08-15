@@ -119,9 +119,14 @@ function readSteps() {
         [lat, lon] = centerOf(zone);
         label = zone.name;
       } else {
-        lat = Number(div.querySelector(".dest-lat").value);
-        lon = Number(div.querySelector(".dest-lon").value);
-        label = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+        const latRaw = div.querySelector(".dest-lat").value;
+        const lonRaw = div.querySelector(".dest-lon").value;
+        // An empty field must fail validation below, not silently become 0,0
+        // (Number("") is 0, not NaN — a blank "point personnalisé" would
+        // otherwise simulate a real drive to the Gulf of Guinea).
+        lat = latRaw.trim() === "" ? NaN : Number(latRaw);
+        lon = lonRaw.trim() === "" ? NaN : Number(lonRaw);
+        label = Number.isNaN(lat) || Number.isNaN(lon) ? "point incomplet" : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
       }
       return { type: "drive", lat, lon, label, speedKmh: Number(div.querySelector(".drive-speed").value) };
     }
@@ -131,8 +136,10 @@ function readSteps() {
 
 // ---------- Simulation ----------
 function runSimulation() {
-  const startLat = Number(document.getElementById("startLat").value);
-  const startLon = Number(document.getElementById("startLon").value);
+  const startLatRaw = document.getElementById("startLat").value;
+  const startLonRaw = document.getElementById("startLon").value;
+  const startLat = startLatRaw.trim() === "" ? NaN : Number(startLatRaw);
+  const startLon = startLonRaw.trim() === "" ? NaN : Number(startLonRaw);
   const startDt = document.getElementById("startDatetime").value;
   if (!startDt || Number.isNaN(startLat) || Number.isNaN(startLon)) {
     alert("Merci de renseigner le point de départ (latitude, longitude) et l'heure de départ.");
