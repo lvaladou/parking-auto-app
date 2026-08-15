@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#1b6fd6" />
+<title>Parking Auto</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icons/icon.svg" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>🅿️ Parking Auto</h1>
+    <span id="statusBadge" class="badge badge-idle">Inactif</span>
+  </header>
+
+  <main id="view-home" class="view">
+    <section id="zoneAlert" class="card alert hidden">
+      <p id="zoneAlertText"></p>
+      <button id="zoneAlertStart" class="btn btn-primary">Démarrer le suivi ici</button>
+      <button id="zoneAlertDismiss" class="btn btn-ghost">Ignorer</button>
+    </section>
+
+    <section id="idlePanel" class="card">
+      <p class="muted">Aucun stationnement en cours.</p>
+      <button id="startBtn" class="btn btn-primary btn-big">Je me gare ici</button>
+      <p class="hint">L'app surveille votre position et arrêtera automatiquement le suivi quand vous quitterez cet endroit.</p>
+    </section>
+
+    <section id="parkedPanel" class="card hidden">
+      <p class="muted">Stationné depuis</p>
+      <p id="elapsedTime" class="big-number">00:00</p>
+      <p id="matchedZoneText" class="muted"></p>
+      <p id="estimatedCost" class="cost"></p>
+      <p id="distanceInfo" class="hint"></p>
+      <button id="stopBtn" class="btn btn-danger">Terminer maintenant</button>
+    </section>
+
+    <section id="permissionsCard" class="card warn hidden">
+      <p>📍 La géolocalisation est nécessaire pour détecter automatiquement votre départ et les zones payantes.</p>
+      <button id="requestPermBtn" class="btn btn-primary">Activer la localisation</button>
+    </section>
+  </main>
+
+  <main id="view-zones" class="view hidden">
+    <section class="card">
+      <h2>Zones payantes enregistrées</h2>
+      <div id="zonesList" class="list"></div>
+    </section>
+    <section class="card">
+      <h2>Ajouter une zone ici</h2>
+      <form id="addZoneForm">
+        <label>Nom<input type="text" id="zoneName" placeholder="Ex: Rue de la Gare" required /></label>
+        <label>Ville<input type="text" id="zoneCity" placeholder="Ex: Lyon" /></label>
+        <label>Rayon (m)<input type="range" id="zoneRadius" min="20" max="400" value="100" />
+          <span id="zoneRadiusVal">100 m</span></label>
+        <label>Tarif (€/h)<input type="number" id="zoneTariff" min="0" step="0.1" value="2.5" /></label>
+        <label>Minutes gratuites<input type="number" id="zoneFreeMin" min="0" step="5" value="0" /></label>
+        <label>Jours payants
+          <div class="days" id="zoneDays">
+            <label><input type="checkbox" value="1" checked>Lun</label>
+            <label><input type="checkbox" value="2" checked>Mar</label>
+            <label><input type="checkbox" value="3" checked>Mer</label>
+            <label><input type="checkbox" value="4" checked>Jeu</label>
+            <label><input type="checkbox" value="5" checked>Ven</label>
+            <label><input type="checkbox" value="6" checked>Sam</label>
+            <label><input type="checkbox" value="0">Dim</label>
+          </div>
+        </label>
+        <label>De<input type="time" id="zoneStart" value="09:00" /></label>
+        <label>À<input type="time" id="zoneEnd" value="19:00" /></label>
+        <button type="submit" class="btn btn-primary">Utiliser ma position actuelle et ajouter</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Importer des données ouvertes (GeoJSON)</h2>
+      <p class="hint">Téléchargez le fichier open data "stationnement payant" de votre ville (data.gouv.fr, portail open data municipal) puis importez-le ici. Format attendu : GeoJSON avec des points ou polygones.</p>
+      <input type="file" id="importFile" accept=".json,.geojson,application/geo+json,application/json" />
+    </section>
+  </main>
+
+  <main id="view-history" class="view hidden">
+    <section class="card">
+      <h2>Historique</h2>
+      <p id="historyTotal" class="muted"></p>
+      <div id="historyList" class="list"></div>
+    </section>
+  </main>
+
+  <main id="view-settings" class="view hidden">
+    <section class="card">
+      <h2>Réglages</h2>
+      <label>Distance de départ (m)
+        <input type="range" id="setThreshold" min="20" max="200" step="10" />
+        <span id="setThresholdVal"></span>
+      </label>
+      <label>Lectures GPS de confirmation
+        <input type="range" id="setConfirm" min="1" max="5" />
+        <span id="setConfirmVal"></span>
+      </label>
+      <label>Tarif par défaut (€/h, hors zone connue)
+        <input type="number" id="setDefaultTariff" min="0" step="0.1" />
+      </label>
+      <label class="row"><input type="checkbox" id="setNotif" /> Notifications</label>
+      <div class="btn-row">
+        <button id="exportBtn" class="btn btn-ghost">Exporter mes données</button>
+        <button id="resetBtn" class="btn btn-danger">Réinitialiser</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>À savoir</h2>
+      <p class="hint">
+        Cette application ne réalise aucun paiement réel : elle mesure la durée de stationnement,
+        estime le coût selon les zones que vous avez définies ou importées, et vous rappelle de payer
+        via votre moyen habituel (horodateur, appli type PayByPhone, etc.), puis arrête le suivi
+        automatiquement quand vous partez.
+      </p>
+      <p class="hint">
+        <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)
+        arrêtent la géolocalisation quand l'app est fermée ou l'écran verrouillé. Gardez l'app ouverte en
+        arrière-plan pendant votre trajet pour une détection fiable ; à la réouverture, l'app revérifie
+        immédiatement votre position.
+      </p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button class="tab active" data-view="home">🏠<span>Accueil</span></button>
+    <button class="tab" data-view="zones">📍<span>Zones</span></button>
+    <button class="tab" data-view="history">🕓<span>Historique</span></button>
+    <button class="tab" data-view="settings">⚙️<span>Réglages</span></button>
+  </nav>
+
+  <script src="js/geo.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
