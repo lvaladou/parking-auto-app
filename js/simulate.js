@@ -161,6 +161,7 @@ function runSimulation() {
       if (event.type === "sessionStarted") {
         const triggerLabel = event.trigger === "motion-auto" ? "automatique (conduite → arrêt détecté)" : "manuel";
         log.push(`🟢 ${fmt(new Date(event.session.startedAt).getTime())} — Suivi DÉMARRÉ (${triggerLabel})`);
+        log.push(`   📱 "🅿️ Oh oh… — As-tu bien pensé à payer ton stationnement ?"`);
       }
       if (event.type === "sessionEnded") {
         const reasonLabel =
@@ -169,6 +170,7 @@ function runSimulation() {
           : "manuel";
         const mins = Math.round(event.record.durationMs / 60000);
         log.push(`🔴 ${fmt(new Date(event.record.endedAt).getTime())} — Suivi TERMINÉ (${reasonLabel}) — durée ${mins} min`);
+        log.push(`   📱 "🚗 Oh oh… — As-tu arrêté ton paiement ?"`);
         sessionRecords.push(event.record);
       }
     },
