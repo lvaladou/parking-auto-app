@@ -1,15 +1,15 @@
 // Main controller: geolocation watch, UI wiring, persistence, notifications.
-// All parking decision logic (driving/stationary detection, session
-// start/end) lives in js/engine.js and is shared verbatim with the
-// scenario simulator (simulate.html) — this file only wires that engine to
-// the DOM, localStorage and the Notification API.
+// All parking decision logic lives in js/engine.js and is shared verbatim
+// with the scenario simulator (simulate.html) — this file only wires that
+// engine to the DOM, localStorage and the Notification API.
 //
-// v1: no zones, no tariffs — every confirmed stop after driving is assumed
-// payant, and sessions track duration only.
+// v1: no zones, no tariffs, no distance check — a single symmetric rule:
+// speed continuously above/below a threshold for N minutes fires a warning
+// ("as-tu payé ?" / "as-tu arrêté ton paiement ?"), independently of
+// whether a session is currently tracked.
 
 const els = {};
 let watchId = null;
-let lastPosition = null;
 let timerInterval = null;
 let engine = null;
 
@@ -46,10 +46,9 @@ async function init() {
 function cacheEls() {
   [
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
-    "distanceInfo", "stopBtn", "permissionsCard", "requestPermBtn",
+    "stopBtn", "permissionsCard", "requestPermBtn",
     "historyList", "historyTotal",
-    "setThreshold", "setThresholdVal", "setConfirm", "setConfirmVal",
-    "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedMinutes", "setStoppedMinutesVal",
+    "setSpeedThreshold", "setSpeedThresholdVal", "setConfirmMinutes", "setConfirmMinutesVal",
     "setNotif", "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
 }
@@ -106,30 +105,30 @@ function onPositionError(err) {
 
 function onPosition(pos) {
   els.permissionsCard.classList.add("hidden");
-  lastPosition = [pos.coords.latitude, pos.coords.longitude];
+  const position = [pos.coords.latitude, pos.coords.longitude];
   const speedMps = typeof pos.coords.speed === "number" ? pos.coords.speed : null;
-  engine.feedPosition(lastPosition, Date.now(), speedMps);
+  engine.feedPosition(position, Date.now(), speedMps);
 }
 
 // ---------- Engine events -> UI/storage/notifications ----------
 function handleEngineEvent(event) {
   switch (event.type) {
-    case "distance":
-      els.distanceInfo.textContent = `Distance depuis la place : ${Math.round(event.meters)} m`;
-      break;
     case "sessionStarted":
       showParkedUI(event.session);
-      // The whole point of auto-detection is to catch the moment you might
-      // forget to pay — so this fires regardless of how the session started.
       notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;
-    case "sessionEnded": {
+    case "sessionEnded":
       Store.addSession(event.record);
       showIdleUI();
       renderHistory();
       notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
-    }
+    case "leftUnconfirmed":
+      // You've been driving for the confirmation window with no tracked
+      // session (e.g. the app never saw you arrive at this spot) — still
+      // worth the reminder.
+      notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
+      break;
     default:
       break;
   }
@@ -197,10 +196,7 @@ function renderHistory() {
     const date = new Date(s.startedAt).toLocaleString("fr-FR");
     const mins = Math.round(s.durationMs / 60000);
     const startLabel = s.startTrigger === "motion-auto" ? "démarrage auto" : "démarrage manuel";
-    const endLabel =
-      s.endReason === "auto-gps" ? "arrêt auto (distance)"
-      : s.endReason === "auto-drive" ? "arrêt auto (redémarrage)"
-      : "arrêt manuel";
+    const endLabel = s.endReason === "auto-drive" ? "arrêt auto (redémarrage)" : "arrêt manuel";
     div.innerHTML = `
       <div>
         <strong>${mins} min</strong>
@@ -213,10 +209,8 @@ function renderHistory() {
 
 // ---------- Settings tab ----------
 function wireSettingsTab() {
-  els.setThreshold.addEventListener("input", saveSettingsFromForm);
-  els.setConfirm.addEventListener("input", saveSettingsFromForm);
-  els.setDrivingSpeed.addEventListener("input", saveSettingsFromForm);
-  els.setStoppedMinutes.addEventListener("input", saveSettingsFromForm);
+  els.setSpeedThreshold.addEventListener("input", saveSettingsFromForm);
+  els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
 
   els.exportBtn.addEventListener("click", () => {
@@ -240,29 +234,21 @@ function wireSettingsTab() {
 
 function loadSettingsIntoForm() {
   const s = Store.getSettings();
-  els.setThreshold.value = s.leaveThresholdMeters;
-  els.setThresholdVal.textContent = `${s.leaveThresholdMeters} m`;
-  els.setConfirm.value = s.confirmReadings;
-  els.setConfirmVal.textContent = s.confirmReadings;
-  els.setDrivingSpeed.value = s.drivingSpeedKmh;
-  els.setDrivingSpeedVal.textContent = `${s.drivingSpeedKmh} km/h`;
-  els.setStoppedMinutes.value = s.stoppedConfirmMinutes;
-  els.setStoppedMinutesVal.textContent = `${s.stoppedConfirmMinutes} min`;
+  els.setSpeedThreshold.value = s.speedThresholdKmh;
+  els.setSpeedThresholdVal.textContent = `${s.speedThresholdKmh} km/h`;
+  els.setConfirmMinutes.value = s.confirmMinutes;
+  els.setConfirmMinutesVal.textContent = `${s.confirmMinutes} min`;
   els.setNotif.checked = s.notificationsEnabled;
 }
 
 function saveSettingsFromForm() {
   const settings = {
-    leaveThresholdMeters: Number(els.setThreshold.value),
-    confirmReadings: Number(els.setConfirm.value),
-    drivingSpeedKmh: Number(els.setDrivingSpeed.value),
-    stoppedConfirmMinutes: Number(els.setStoppedMinutes.value),
+    speedThresholdKmh: Number(els.setSpeedThreshold.value),
+    confirmMinutes: Number(els.setConfirmMinutes.value),
     notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
   };
   Store.setSettings(settings);
-  els.setThresholdVal.textContent = `${settings.leaveThresholdMeters} m`;
-  els.setConfirmVal.textContent = settings.confirmReadings;
-  els.setDrivingSpeedVal.textContent = `${settings.drivingSpeedKmh} km/h`;
-  els.setStoppedMinutesVal.textContent = `${settings.stoppedConfirmMinutes} min`;
+  els.setSpeedThresholdVal.textContent = `${settings.speedThresholdKmh} km/h`;
+  els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
 }

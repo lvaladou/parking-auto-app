@@ -27,7 +27,6 @@
     <section id="parkedPanel" class="card hidden">
       <p class="muted">Stationné depuis</p>
       <p id="elapsedTime" class="big-number">00:00</p>
-      <p id="distanceInfo" class="hint"></p>
       <button id="stopBtn" class="btn btn-danger">Terminer maintenant</button>
     </section>
 
@@ -48,21 +47,13 @@
   <main id="view-settings" class="view hidden">
     <section class="card">
       <h2>Réglages</h2>
-      <label>Distance de départ (m)
-        <input type="range" id="setThreshold" min="20" max="200" step="10" />
-        <span id="setThresholdVal"></span>
+      <label>Seuil de vitesse (km/h)
+        <input type="range" id="setSpeedThreshold" min="10" max="40" step="1" />
+        <span id="setSpeedThresholdVal"></span>
       </label>
-      <label>Lectures GPS de confirmation
-        <input type="range" id="setConfirm" min="1" max="5" />
-        <span id="setConfirmVal"></span>
-      </label>
-      <label>Vitesse considérée comme "conduite" (km/h)
-        <input type="range" id="setDrivingSpeed" min="10" max="40" step="1" />
-        <span id="setDrivingSpeedVal"></span>
-      </label>
-      <label>Minutes à l'arrêt avant de considérer "stationné"
-        <input type="range" id="setStoppedMinutes" min="1" max="5" step="1" />
-        <span id="setStoppedMinutesVal"></span>
+      <label>Minutes continues au-dessus/en-dessous du seuil avant l'alerte
+        <input type="range" id="setConfirmMinutes" min="1" max="5" step="1" />
+        <span id="setConfirmMinutesVal"></span>
       </label>
       <label class="row"><input type="checkbox" id="setNotif" /> Notifications</label>
       <div class="btn-row">
@@ -88,12 +79,14 @@
         suivi + rappel, pas un moyen de paiement.
       </p>
       <p class="hint">
-        <strong>Comment le suivi démarre/s'arrête automatiquement :</strong> l'app estime que vous
-        conduisez à partir de votre vitesse GPS, puis que vous venez de vous garer dès que vous êtes
-        à l'arrêt depuis quelques minutes après avoir roulé — le suivi démarre alors tout seul. Il
-        s'arrête soit quand vous vous éloignez de la place (distance), soit dès que vous recommencez
-        à rouler. (Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web,
-        sur aucun téléphone — voir le README pour le détail technique.)
+        <strong>Comment ça se déclenche :</strong> une seule règle, dans les deux sens. Si votre
+        vitesse GPS reste sous le seuil (20 km/h par défaut) pendant le délai réglé (2 min par défaut),
+        l'app suppose que vous venez de vous garer et vous demande : « as-tu bien pensé à payer ton
+        stationnement ? ». Si votre vitesse reste au-dessus du seuil pendant ce même délai, l'app
+        suppose que vous venez de partir et vous demande : « as-tu arrêté ton paiement ? ». Ce deuxième
+        rappel apparaît même si l'app ne vous a pas vu arriver à cet endroit. (Pas de Bluetooth : la
+        connexion à l'autoradio n'est pas détectable par une app web, sur aucun téléphone — voir le
+        README pour le détail technique.)
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)

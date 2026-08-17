@@ -159,19 +159,19 @@ function runSimulation() {
       // own local `simTime` while looping, so the outer one is stale here
       // (frozen at the current leg's start) until the function returns.
       if (event.type === "sessionStarted") {
-        const triggerLabel = event.trigger === "motion-auto" ? "automatique (conduite → arrêt détecté)" : "manuel";
+        const triggerLabel = event.trigger === "motion-auto" ? "automatique (arrêt confirmé)" : "manuel";
         log.push(`🟢 ${fmt(new Date(event.session.startedAt).getTime())} — Suivi DÉMARRÉ (${triggerLabel})`);
         log.push(`   📱 "🅿️ Oh oh… — As-tu bien pensé à payer ton stationnement ?"`);
       }
       if (event.type === "sessionEnded") {
-        const reasonLabel =
-          event.reason === "auto-gps" ? "automatique — distance dépassée"
-          : event.reason === "auto-drive" ? "automatique — redémarrage détecté"
-          : "manuel";
         const mins = Math.round(event.record.durationMs / 60000);
-        log.push(`🔴 ${fmt(new Date(event.record.endedAt).getTime())} — Suivi TERMINÉ (${reasonLabel}) — durée ${mins} min`);
+        log.push(`🔴 ${fmt(new Date(event.record.endedAt).getTime())} — Suivi TERMINÉ (redémarrage confirmé) — durée ${mins} min`);
         log.push(`   📱 "🚗 Oh oh… — As-tu arrêté ton paiement ?"`);
         sessionRecords.push(event.record);
+      }
+      if (event.type === "leftUnconfirmed") {
+        log.push(`🟠 ${fmt(new Date(engine.currentTime).getTime())} — Redémarrage confirmé, mais aucun suivi n'était actif`);
+        log.push(`   📱 "🚗 Oh oh… — As-tu arrêté ton paiement ?"`);
       }
     },
   });
@@ -212,7 +212,10 @@ function simulateDrive(engine, log, from, to, label, speedKmh, startTime) {
     engine.feedPosition(pos, simTime, speedMps);
   }
   simTime += Math.max(0, totalSec % fixIntervalSec) * 1000;
-  engine.feedPosition(to, simTime, speedMps);
+  // Speed is 0 at the arrival fix (you've stopped), not the driving speed —
+  // otherwise the "below threshold" streak wouldn't start until the wait
+  // step's first fix, adding a spurious ~30s of simulation-only lag.
+  engine.feedPosition(to, simTime, 0);
   log.push(`📍 ${fmt(simTime)} — Arrivée (${to[0].toFixed(4)}, ${to[1].toFixed(4)})`);
   return simTime;
 }

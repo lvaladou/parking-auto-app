@@ -2,18 +2,16 @@
 // stays on the device. Keeps the app fully usable offline.
 
 const STORAGE_KEYS = {
-  sessions: "parking.sessions.v2",
-  currentSession: "parking.currentSession.v2",
-  settings: "parking.settings.v2",
+  sessions: "parking.sessions.v3",
+  currentSession: "parking.currentSession.v3",
+  settings: "parking.settings.v3",
 };
 
 const DEFAULT_SETTINGS = {
-  leaveThresholdMeters: 60, // distance from parked spot considered "left"
-  confirmReadings: 2, // consecutive GPS readings past the threshold before auto-ending
   notificationsEnabled: true,
   watchAccuracy: "high", // "high" | "balanced"
-  drivingSpeedKmh: 20, // sustained speed above this = "driving" (walking tops out ~7, cycling ~20)
-  stoppedConfirmMinutes: 2, // minutes stationary after driving before considered "parked"
+  speedThresholdKmh: 20, // the single speed threshold used both ways (walking tops out ~7, cycling ~20)
+  confirmMinutes: 2, // minutes continuously above/below the threshold before firing an alert
 };
 
 const Store = {

@@ -1,14 +1,14 @@
 # Parking Auto
 
-Application web (PWA) qui répond à deux besoins :
+Application web (PWA) qui répond à deux besoins avec une seule règle,
+symétrique :
 
-1. **Arrêter automatiquement le suivi quand vous quittez votre place** — l'app
-   surveille votre position GPS pendant que vous êtes stationné et termine le
-   suivi dès que vous vous éloignez suffisamment de l'endroit où vous vous
-   êtes garé, ou dès qu'elle détecte que vous avez recommencé à rouler.
-2. **Démarrer le suivi dès que vous vous garez** — l'app détecte, à partir de
-   votre vitesse GPS, la transition "vous conduisiez → vous êtes à l'arrêt",
-   et démarre le suivi toute seule, sans bouton à presser.
+1. **Vous vous garez** → dès que votre vitesse GPS reste sous un seuil
+   pendant N minutes, l'app vous demande : « as-tu bien pensé à payer ton
+   stationnement ? »
+2. **Vous partez** → dès que votre vitesse GPS reste au-dessus de ce seuil
+   pendant N minutes, l'app vous demande : « as-tu arrêté ton paiement ? »
+   — même si elle ne vous a pas vu arriver à cet endroit.
 
 **Version 1 — modèle volontairement simple :** pas de zones géolocalisées, pas
 de tarifs. L'app suppose que **tout endroit où vous vous arrêtez après avoir
@@ -24,51 +24,43 @@ moyen de paiement. Toutes les données restent en local sur l'appareil
    puis `http://localhost:8000` (la géoloc fonctionne aussi sur `localhost` en
    HTTP).
 2. Autoriser la géolocalisation, puis les notifications si proposé.
-3. Sur l'écran **Accueil** : dès que l'app détecte que vous veniez de
-   conduire puis que vous êtes à l'arrêt depuis quelques minutes, elle
-   **démarre le suivi toute seule**. Vous pouvez aussi démarrer manuellement
-   avec "Je me gare ici".
-4. Le suivi s'arrête **automatiquement** dès que vous vous éloignez de la
-   place (distance configurable dans **Réglages**, 60 m par défaut, avec
-   confirmation sur plusieurs lectures GPS pour éviter les faux positifs liés
-   au bruit GPS), ou dès que l'app détecte que vous avez recommencé à rouler
-   (déclencheur plus rapide, utile quand le GPS met du temps à confirmer la
-   distance, par ex. en sortie de parking couvert).
+3. Sur l'écran **Accueil** : dès que votre vitesse GPS reste sous le seuil
+   pendant le délai réglé, l'app **démarre le suivi toute seule** et vous
+   demande si vous avez payé. Vous pouvez aussi démarrer manuellement avec
+   "Je me gare ici".
+4. Le suivi s'arrête **automatiquement** dès que votre vitesse GPS reste
+   au-dessus du seuil pendant ce même délai — l'app vous demande alors si
+   vous avez arrêté votre paiement. Ce rappel apparaît même sans suivi actif
+   (ex. l'app ne vous a pas vu arriver à cet endroit).
 5. **Historique** liste les stationnements passés avec durée, et la façon
    dont le suivi a démarré/s'est terminé (auto ou manuel).
 
-## Détection du déplacement (conduite → stationné)
+## La règle de détection
 
-Pas de Bluetooth ni de capteur de mouvement : uniquement les positions GPS
-successives. **Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web
-Bluetooth utilisable dans un navigateur ne couvre que le Bluetooth basse
-consommation (BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio
-d'une voiture utilise le Bluetooth classique (profils A2DP/HFP), qui est
-invisible pour n'importe quelle page web, sur iPhone comme sur Android. Ce
-n'est possible qu'en app native (API Bluetooth classique côté Android,
-changement de route audio `AVAudioSession` côté iOS) — hors périmètre de
-cette PWA.
+Une seule règle, symétrique, basée uniquement sur la vitesse GPS — pas de
+Bluetooth, pas de capteur de mouvement, pas de zones ni de distance.
+**Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web Bluetooth
+utilisable dans un navigateur ne couvre que le Bluetooth basse consommation
+(BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio d'une
+voiture utilise le Bluetooth classique (profils A2DP/HFP), invisible pour
+n'importe quelle page web, sur iPhone comme sur Android. Ce n'est possible
+qu'en app native — hors périmètre de cette PWA.
 
-À la place, l'app déduit le déplacement de la vitesse entre deux positions
-GPS successives (`coords.speed` quand le téléphone le fournit, sinon calculée
-à partir de la distance/temps entre deux relevés) :
+La règle (réglages **Seuil de vitesse** et **Minutes de confirmation**,
+20 km/h et 2 min par défaut) :
 
-- Vitesse soutenue au-dessus du seuil "conduite" (20 km/h par défaut, réglable)
-  pendant au moins ~25 secondes → l'app considère que vous conduisez.
-- Vitesse retombée sous ~4 km/h et **restée** ainsi pendant le nombre de
-  minutes réglé ("Minutes à l'arrêt avant de considérer stationné", 2 min par
-  défaut) après une phase de conduite confirmée → probable stationnement.
-  Le suivi démarre tout seul (tout arrêt = payant, en v1).
-- Une reprise de vitesse "conduite" pendant un suivi actif termine
-  immédiatement la session (vous avez clairement redémarré).
-- Entre les deux seuils (arrêt à un feu, trafic dense), l'état ne change pas :
-  ça évite les faux déclenchements.
+- Vitesse **≥ seuil en continu pendant N minutes** → « as-tu arrêté ton
+  paiement ? ». Si un suivi était actif, il se termine. Sinon, l'alerte
+  apparaît quand même (rappel indépendant de l'état interne).
+- Vitesse **< seuil en continu pendant N minutes** → « as-tu bien pensé à
+  payer ton stationnement ? ». Si aucun suivi n'était actif, il démarre.
+- Chaque alerte ne se déclenche qu'une fois par changement d'état continu
+  (pas de répétition tant que vous restez dans le même état).
 
-Limites assumées : un très long arrêt en circulation dense pourrait, en
-théorie, être pris pour un stationnement si son immobilité dépasse le délai
-réglé — réduire le délai de confirmation augmente ce risque, l'augmenter
-réduit la réactivité. Une bicyclette rapide pourrait aussi être classée
-"conduite". Ajustez les seuils dans **Réglages** selon votre usage.
+Limites assumées : un très long arrêt en circulation dense (plus long que le
+délai réglé) déclencherait le même rappel qu'un vrai stationnement — réduire
+le délai de confirmation augmente ce risque, l'augmenter réduit la
+réactivité. Ajustez les seuils dans **Réglages** selon votre usage.
 
 ## Simulateur de scénario (`simulate.html`)
 
