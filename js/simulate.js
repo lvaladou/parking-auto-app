@@ -29,11 +29,15 @@ async function init() {
   document.getElementById("runBtn").addEventListener("click", runSimulation);
   document.getElementById("startPreset").addEventListener("change", applyStartPreset);
 
-  // Exemple de départ : Brugmann -> Capiaumont, un arrêt, retour vers Brugmann.
+  // Exemple de départ : Brugmann -> Capiaumont, un arrêt, retour vers Brugmann,
+  // puis un arrêt final — sans cette dernière étape, la simulation s'arrête
+  // pile à l'arrivée et les 2 minutes de confirmation n'ont pas le temps de
+  // s'écouler, donc le rappel "as-tu payé ?" du retour ne se déclenche pas.
   // (index 0 = Personnalisé, 1 = Brugmann, 2 = Capiaumont dans POINTS_OF_INTEREST)
   addStep("drive", "2", 30);
   addStep("wait", null, 90);
   addStep("drive", "1", 30);
+  addStep("wait", null, 5);
 }
 
 // ---------- Start point ----------
