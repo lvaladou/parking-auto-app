@@ -1,7 +1,6 @@
-// Minimal offline app-shell cache. No network calls are required at runtime —
-// zone data lives in localStorage after the first load.
+// Minimal offline app-shell cache. No network calls are required at runtime.
 
-const CACHE_NAME = "parking-auto-v2";
+const CACHE_NAME = "parking-auto-v3";
 const ASSETS = [
   "./",
   "index.html",
@@ -13,7 +12,6 @@ const ASSETS = [
   "js/store.js",
   "js/app.js",
   "js/simulate.js",
-  "data/zones-sample.json",
   "icons/icon.svg",
 ];
 
