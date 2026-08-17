@@ -119,16 +119,15 @@ function handleEngineEvent(event) {
       break;
     case "sessionStarted":
       showParkedUI(event.session);
-      if (event.trigger === "motion-auto") {
-        notify("Stationnement détecté", "Suivi démarré automatiquement.");
-      }
+      // The whole point of auto-detection is to catch the moment you might
+      // forget to pay — so this fires regardless of how the session started.
+      notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;
     case "sessionEnded": {
       Store.addSession(event.record);
       showIdleUI();
       renderHistory();
-      const mins = Math.round(event.record.durationMs / 60000);
-      notify("Stationnement terminé", `Durée : ${mins} min. N'oubliez pas de régler si ce n'est pas déjà fait.`);
+      notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
     }
     default:
