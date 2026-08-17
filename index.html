@@ -47,11 +47,15 @@
   <main id="view-settings" class="view hidden">
     <section class="card">
       <h2>Réglages</h2>
-      <label>Seuil de vitesse (km/h)
-        <input type="range" id="setSpeedThreshold" min="10" max="40" step="1" />
-        <span id="setSpeedThresholdVal"></span>
+      <label>Seuil "conduite" (km/h)
+        <input type="range" id="setDrivingSpeed" min="10" max="40" step="1" />
+        <span id="setDrivingSpeedVal"></span>
       </label>
-      <label>Minutes continues au-dessus/en-dessous du seuil avant l'alerte
+      <label>Seuil "arrêté" (km/h)
+        <input type="range" id="setStoppedSpeed" min="1" max="15" step="1" />
+        <span id="setStoppedSpeedVal"></span>
+      </label>
+      <label>Minutes continues au-dessus/en-dessous d'un seuil avant l'alerte
         <input type="range" id="setConfirmMinutes" min="1" max="5" step="1" />
         <span id="setConfirmMinutesVal"></span>
       </label>
@@ -79,14 +83,15 @@
         suivi + rappel, pas un moyen de paiement.
       </p>
       <p class="hint">
-        <strong>Comment ça se déclenche :</strong> une seule règle, dans les deux sens. Si votre
-        vitesse GPS reste sous le seuil (20 km/h par défaut) pendant le délai réglé (2 min par défaut),
+        <strong>Comment ça se déclenche :</strong> deux seuils, symétriques. Si votre vitesse GPS
+        reste sous le seuil "arrêté" (5 km/h par défaut) pendant le délai réglé (2 min par défaut),
         l'app suppose que vous venez de vous garer et vous demande : « as-tu bien pensé à payer ton
-        stationnement ? ». Si votre vitesse reste au-dessus du seuil pendant ce même délai, l'app
-        suppose que vous venez de partir et vous demande : « as-tu arrêté ton paiement ? ». Ce deuxième
-        rappel apparaît même si l'app ne vous a pas vu arriver à cet endroit. (Pas de Bluetooth : la
-        connexion à l'autoradio n'est pas détectable par une app web, sur aucun téléphone — voir le
-        README pour le détail technique.)
+        stationnement ? ». Si votre vitesse reste au-dessus du seuil "conduite" (20 km/h par défaut)
+        pendant ce même délai, l'app suppose que vous venez de partir et vous demande : « as-tu arrêté
+        ton paiement ? » (même si elle ne vous a pas vu arriver à cet endroit). Entre les deux seuils
+        (trafic lent, zone 30) : rien ne se passe, pour éviter un faux rappel pendant que vous conduisez
+        encore. (Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web, sur
+        aucun téléphone — voir le README pour le détail technique.)
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)

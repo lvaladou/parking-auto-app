@@ -3,13 +3,18 @@
 // simulator (simulate.html) trustworthy: it runs this exact same code, not
 // a reimplementation that could quietly drift from the real app's behavior.
 //
-// The rule (single, symmetric, speed-only):
-//   - Speed stays >= speedThresholdKmh for confirmMinutes straight -> fire
+// The rule (symmetric, speed-only, with a buffer zone between two
+// thresholds so real slow driving — traffic, a 30 km/h zone — doesn't read
+// as "parked"):
+//   - Speed stays >= drivingSpeedKmh for confirmMinutes straight -> fire
 //     "arrêté" (you've been driving long enough that you've clearly left —
 //     reminds you to stop paying).
-//   - Speed stays < speedThresholdKmh for confirmMinutes straight -> fire
+//   - Speed stays < stoppedSpeedKmh for confirmMinutes straight -> fire
 //     "payé" (you've been stopped long enough that you've clearly parked —
 //     reminds you to pay).
+//   - Speed between the two thresholds is ambiguous — the current state and
+//     its confirmation timer are left untouched (hysteresis), rather than
+//     resetting or advancing either streak.
 // Each fires once per continuous streak, independently of whether a
 // session is currently tracked — e.g. leaving a spot the app never saw you
 // arrive at (it was already parked when the app started watching) still
@@ -25,7 +30,7 @@
 
 class ParkingEngine {
   /**
-   * @param {() => Settings} getSettings - { speedThresholdKmh, confirmMinutes }
+   * @param {() => Settings} getSettings - { drivingSpeedKmh, stoppedSpeedKmh, confirmMinutes }
    * @param {() => Session|null} getCurrentSession
    * @param {(session: Session|null) => void} setCurrentSession
    * @param {(event: object) => void} [onEvent] - see event types below.
@@ -83,7 +88,7 @@ class ParkingEngine {
     const settings = this.getSettings();
     const confirmMs = settings.confirmMinutes * 60000;
 
-    if (speedKmh >= settings.speedThresholdKmh) {
+    if (speedKmh >= settings.drivingSpeedKmh) {
       if (this.aboveSinceTs === null) {
         this.aboveSinceTs = now;
         this.firedAbove = false;
@@ -95,7 +100,7 @@ class ParkingEngine {
         if (current) this.endSession(current, "auto-drive");
         else this.onEvent({ type: "leftUnconfirmed" }); // warn even with no tracked session
       }
-    } else {
+    } else if (speedKmh < settings.stoppedSpeedKmh) {
       if (this.belowSinceTs === null) {
         this.belowSinceTs = now;
         this.firedBelow = false;
@@ -106,6 +111,10 @@ class ParkingEngine {
         if (!this.getCurrentSession()) this.startSession("motion-auto");
       }
     }
+    // Between the two thresholds (e.g. slow traffic, a 30 km/h zone):
+    // deliberately leave both streaks untouched — neither confirms nor
+    // resets — so a dip into that range doesn't cost you your progress
+    // toward either alert.
   }
 
   /** `trigger`: "manual" | "motion-auto". */

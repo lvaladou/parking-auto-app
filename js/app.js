@@ -48,7 +48,8 @@ function cacheEls() {
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
     "historyList", "historyTotal",
-    "setSpeedThreshold", "setSpeedThresholdVal", "setConfirmMinutes", "setConfirmMinutesVal",
+    "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
+    "setConfirmMinutes", "setConfirmMinutesVal",
     "setNotif", "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
 }
@@ -209,7 +210,8 @@ function renderHistory() {
 
 // ---------- Settings tab ----------
 function wireSettingsTab() {
-  els.setSpeedThreshold.addEventListener("input", saveSettingsFromForm);
+  els.setDrivingSpeed.addEventListener("input", saveSettingsFromForm);
+  els.setStoppedSpeed.addEventListener("input", saveSettingsFromForm);
   els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
 
@@ -234,8 +236,10 @@ function wireSettingsTab() {
 
 function loadSettingsIntoForm() {
   const s = Store.getSettings();
-  els.setSpeedThreshold.value = s.speedThresholdKmh;
-  els.setSpeedThresholdVal.textContent = `${s.speedThresholdKmh} km/h`;
+  els.setDrivingSpeed.value = s.drivingSpeedKmh;
+  els.setDrivingSpeedVal.textContent = `${s.drivingSpeedKmh} km/h`;
+  els.setStoppedSpeed.value = s.stoppedSpeedKmh;
+  els.setStoppedSpeedVal.textContent = `${s.stoppedSpeedKmh} km/h`;
   els.setConfirmMinutes.value = s.confirmMinutes;
   els.setConfirmMinutesVal.textContent = `${s.confirmMinutes} min`;
   els.setNotif.checked = s.notificationsEnabled;
@@ -243,12 +247,14 @@ function loadSettingsIntoForm() {
 
 function saveSettingsFromForm() {
   const settings = {
-    speedThresholdKmh: Number(els.setSpeedThreshold.value),
+    drivingSpeedKmh: Number(els.setDrivingSpeed.value),
+    stoppedSpeedKmh: Number(els.setStoppedSpeed.value),
     confirmMinutes: Number(els.setConfirmMinutes.value),
     notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
   };
   Store.setSettings(settings);
-  els.setSpeedThresholdVal.textContent = `${settings.speedThresholdKmh} km/h`;
+  els.setDrivingSpeedVal.textContent = `${settings.drivingSpeedKmh} km/h`;
+  els.setStoppedSpeedVal.textContent = `${settings.stoppedSpeedKmh} km/h`;
   els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
 }
