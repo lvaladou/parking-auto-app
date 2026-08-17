@@ -154,9 +154,13 @@ function runSimulation() {
       inMemorySession = s;
     },
     onEvent: (event) => {
+      // Use the event's own timestamp (startedAt/endedAt), not the outer
+      // `simTime` variable — simulateDrive/simulateWait each advance their
+      // own local `simTime` while looping, so the outer one is stale here
+      // (frozen at the current leg's start) until the function returns.
       if (event.type === "sessionStarted") {
         const triggerLabel = event.trigger === "motion-auto" ? "automatique (conduite → arrêt détecté)" : "manuel";
-        log.push(`🟢 ${fmt(simTime)} — Suivi DÉMARRÉ (${triggerLabel})`);
+        log.push(`🟢 ${fmt(new Date(event.session.startedAt).getTime())} — Suivi DÉMARRÉ (${triggerLabel})`);
       }
       if (event.type === "sessionEnded") {
         const reasonLabel =
@@ -164,7 +168,7 @@ function runSimulation() {
           : event.reason === "auto-drive" ? "automatique — redémarrage détecté"
           : "manuel";
         const mins = Math.round(event.record.durationMs / 60000);
-        log.push(`🔴 ${fmt(simTime)} — Suivi TERMINÉ (${reasonLabel}) — durée ${mins} min`);
+        log.push(`🔴 ${fmt(new Date(event.record.endedAt).getTime())} — Suivi TERMINÉ (${reasonLabel}) — durée ${mins} min`);
         sessionRecords.push(event.record);
       }
     },
