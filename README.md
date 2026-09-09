@@ -1,20 +1,21 @@
 # Parking Auto
 
-Application web (PWA) qui répond à deux besoins :
+Application web (PWA) qui répond à deux besoins avec une seule règle,
+symétrique :
 
-1. **Arrêter automatiquement le suivi quand vous quittez votre place** — l'app
-   surveille votre position GPS pendant que vous êtes stationné et termine le
-   suivi dès que vous vous éloignez suffisamment de l'endroit où vous vous
-   êtes garé.
-2. **Vous alerter quand vous êtes dans une zone de stationnement payant** —
-   l'app compare votre position aux zones payantes que vous avez enregistrées
-   (manuellement ou importées depuis un open data) et vous propose de démarrer
-   le suivi si l'horaire en cours est payant.
+1. **Vous vous garez** → dès que votre vitesse GPS reste sous un seuil
+   pendant N minutes, l'app vous demande : « as-tu bien pensé à payer ton
+   stationnement ? »
+2. **Vous partez** → dès que votre vitesse GPS reste au-dessus de ce seuil
+   pendant N minutes, l'app vous demande : « as-tu arrêté ton paiement ? »
+   — même si elle ne vous a pas vu arriver à cet endroit.
 
-Il ne s'agit **pas** d'un vrai moyen de paiement : l'app mesure la durée, estime
-le coût selon le tarif de la zone, et vous rappelle de régler via votre moyen
-habituel (horodateur, appli du type PayByPhone, etc.). Toutes les données
-restent en local sur l'appareil (`localStorage`), il n'y a ni compte ni serveur.
+**Version 1 — modèle volontairement simple :** pas de zones géolocalisées, pas
+de tarifs. L'app suppose que **tout endroit où vous vous arrêtez après avoir
+conduit est payant**, et se contente de mesurer la durée du stationnement.
+Elle ne réalise aucun paiement réel non plus : c'est un suivi + rappel, pas un
+moyen de paiement. Toutes les données restent en local sur l'appareil
+(`localStorage`), il n'y a ni compte ni serveur.
 
 ## Utilisation
 
@@ -23,58 +24,43 @@ restent en local sur l'appareil (`localStorage`), il n'y a ni compte ni serveur.
    puis `http://localhost:8000` (la géoloc fonctionne aussi sur `localhost` en
    HTTP).
 2. Autoriser la géolocalisation, puis les notifications si proposé.
-3. Onglet **Zones** : ajouter vos zones payantes habituelles (le rayon est
-   centré sur votre position actuelle au moment de l'ajout), ou importer un
-   fichier GeoJSON d'open data municipal (ex. data.gouv.fr, portail open data
-   de votre ville — cherchez "stationnement payant").
-4. Sur l'écran **Accueil** : si vous entrez dans une zone payante pendant les
-   horaires payants, une bannière propose de démarrer le suivi. Vous pouvez
-   aussi démarrer manuellement avec "Je me gare ici". Et si l'app détecte que
-   vous veniez de conduire puis que vous êtes à l'arrêt dans une zone payante
-   connue, elle **démarre le suivi toute seule** (voir "Détection du
-   déplacement" ci-dessous) — pas besoin d'appuyer sur un bouton.
-5. Le suivi s'arrête **automatiquement** dès que vous vous éloignez de la
-   place (distance configurable dans **Réglages**, 60 m par défaut, avec
-   confirmation sur plusieurs lectures GPS pour éviter les faux positifs liés
-   au bruit GPS), ou dès que l'app détecte que vous avez recommencé à rouler
-   (déclencheur plus rapide, utile quand le GPS met du temps à confirmer la
-   distance, par ex. en sortie de parking couvert).
-6. **Historique** liste les stationnements passés avec durée, coût estimé, et
-   la façon dont le suivi s'est terminé (auto ou manuel).
+3. Sur l'écran **Accueil** : dès que votre vitesse GPS reste sous le seuil
+   pendant le délai réglé, l'app **démarre le suivi toute seule** et vous
+   demande si vous avez payé. Vous pouvez aussi démarrer manuellement avec
+   "Je me gare ici".
+4. Le suivi s'arrête **automatiquement** dès que votre vitesse GPS reste
+   au-dessus du seuil pendant ce même délai — l'app vous demande alors si
+   vous avez arrêté votre paiement. Ce rappel apparaît même sans suivi actif
+   (ex. l'app ne vous a pas vu arriver à cet endroit).
+5. **Historique** liste les stationnements passés avec durée, et la façon
+   dont le suivi a démarré/s'est terminé (auto ou manuel).
 
-## Détection du déplacement (conduite → stationné)
+## La règle de détection
 
-Pas de Bluetooth ni de capteur de mouvement : uniquement les positions GPS
-successives. **Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web
-Bluetooth utilisable dans un navigateur ne couvre que le Bluetooth basse
-consommation (BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio
-d'une voiture utilise le Bluetooth classique (profils A2DP/HFP), qui est
-invisible pour n'importe quelle page web, sur iPhone comme sur Android. Ce
-n'est possible qu'en app native (API Bluetooth classique côté Android,
-changement de route audio `AVAudioSession` côté iOS) — hors périmètre de
-cette PWA.
+Une seule règle, symétrique, basée uniquement sur la vitesse GPS — pas de
+Bluetooth, pas de capteur de mouvement, pas de zones ni de distance.
+**Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web Bluetooth
+utilisable dans un navigateur ne couvre que le Bluetooth basse consommation
+(BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio d'une
+voiture utilise le Bluetooth classique (profils A2DP/HFP), invisible pour
+n'importe quelle page web, sur iPhone comme sur Android. Ce n'est possible
+qu'en app native — hors périmètre de cette PWA.
 
-À la place, l'app déduit le déplacement de la vitesse entre deux positions
-GPS successives (`coords.speed` quand le téléphone le fournit, sinon calculée
-à partir de la distance/temps entre deux relevés) :
+La règle (réglages **Seuil de vitesse** et **Minutes de confirmation**,
+20 km/h et 2 min par défaut) :
 
-- Vitesse soutenue au-dessus du seuil "conduite" (20 km/h par défaut, réglable)
-  pendant au moins ~25 secondes → l'app considère que vous conduisez.
-- Vitesse retombée sous ~4 km/h et **restée** ainsi pendant le nombre de
-  minutes réglé ("Minutes à l'arrêt avant de considérer stationné", 2 min par
-  défaut) après une phase de conduite confirmée → probable stationnement.
-  Si ce point est dans une zone payante active, le suivi démarre tout seul.
-- Une reprise de vitesse "conduite" pendant un suivi actif termine
-  immédiatement la session (vous avez clairement redémarré).
-- Entre les deux seuils (arrêt à un feu, trafic dense), l'état ne change pas :
-  ça évite les faux déclenchements.
+- Vitesse **≥ seuil en continu pendant N minutes** → « as-tu arrêté ton
+  paiement ? ». Si un suivi était actif, il se termine. Sinon, l'alerte
+  apparaît quand même (rappel indépendant de l'état interne).
+- Vitesse **< seuil en continu pendant N minutes** → « as-tu bien pensé à
+  payer ton stationnement ? ». Si aucun suivi n'était actif, il démarre.
+- Chaque alerte ne se déclenche qu'une fois par changement d'état continu
+  (pas de répétition tant que vous restez dans le même état).
 
-Limites assumées : un très long arrêt en circulation dense pourrait, en
-théorie, être pris pour un stationnement si son immobilité dépasse le délai
-réglé *et* tombe dans une zone payante — réduire le délai de confirmation
-augmente ce risque, l'augmenter réduit la réactivité. Une bicyclette rapide
-pourrait aussi être classée "conduite". Ajustez les seuils dans **Réglages**
-selon votre usage.
+Limites assumées : un très long arrêt en circulation dense (plus long que le
+délai réglé) déclencherait le même rappel qu'un vrai stationnement — réduire
+le délai de confirmation augmente ce risque, l'augmenter réduit la
+réactivité. Ajustez les seuils dans **Réglages** selon votre usage.
 
 ## Simulateur de scénario (`simulate.html`)
 
@@ -84,10 +70,15 @@ trajet — point de départ, puis des étapes "🚗 Rouler vers…" (destination
 vitesse) et "⏸️ Rester à l'arrêt…" (durée) — et le simulateur l'exécute sur une
 horloge virtuelle à travers le **même moteur de décision que l'app réelle**
 (`js/engine.js`, partagé entre les deux), pas une resimulation approximative :
-mêmes zones, mêmes réglages, mêmes seuils. Le résultat affiche un journal
-horodaté (entrées/sorties de zone, démarrages/arrêts automatiques et leur
-déclencheur, coût estimé). Il n'écrit jamais dans votre session ou historique
-réels — seules vos zones et réglages existants sont lus.
+mêmes réglages, mêmes seuils. Le résultat affiche un journal horodaté
+(démarrages/arrêts automatiques et leur déclencheur, durée). Il n'écrit jamais
+dans votre session ou historique réels.
+
+Les points de départ/destination prédéfinis se limitent pour l'instant à deux
+adresses de test à Bruxelles (avenue Brugmann, Forest ; rue Général
+Capiaumont, Etterbeek) — coordonnées trouvées par recherche web, précises au
+niveau de la rue mais pas garanties au numéro exact (pas de géocodeur direct
+accessible depuis l'environnement de développement).
 
 ## Déploiement (GitHub Pages)
 
@@ -103,7 +94,11 @@ l'installer sur téléphone :
 
 - **Pas de vrai paiement.** Intégrer un vrai paiement bancaire (Stripe ou
   équivalent) demande un compte marchand, de la conformité et un backend —
-  hors périmètre ici. L'app fait du suivi/estimation/rappel.
+  hors périmètre ici. L'app fait du suivi/rappel de durée.
+- **Pas de zones ni de tarifs (v1).** L'app suppose que tout arrêt après une
+  conduite est payant, sans distinguer les vrais emplacements gratuits des
+  payants, ni calculer de coût. À réintroduire plus tard avec de vraies
+  données vérifiées (zones, horaires, tarifs) si besoin.
 - **Géolocalisation en arrière-plan limitée, surtout sur iPhone.** Les
   navigateurs arrêtent le GPS quand l'onglet est en arrière-plan ou l'écran
   verrouillé (contrainte plateforme, pas un bug de l'app). En pratique :
@@ -114,11 +109,6 @@ l'installer sur téléphone :
   fond que sur iOS, mais aucune des deux ne garantit un suivi 100% fiable
   écran éteint — une vraie app native (Swift/Kotlin) avec géofencing système
   serait nécessaire pour lever cette limite complètement.
-- **Couverture des zones payantes = ce que vous y mettez.** Il n'existe pas
-  d'API unique et universelle couvrant toutes les villes ; l'app vous laisse
-  donc importer les données ouvertes disponibles pour vos villes (format
-  GeoJSON) et/ou ajouter vos zones habituelles à la main (le plus fiable au
-  quotidien).
 
 ## Structure
 
@@ -126,12 +116,11 @@ l'installer sur téléphone :
 index.html               UI principale (single page, onglets JS)
 simulate.html             simulateur de scénario (voir ci-dessus)
 css/style.css             styles (clair/sombre auto)
-js/geo.js                 distance, geofencing, vitesse, calcul de coût
+js/geo.js                 distance et vitesse entre positions GPS
 js/engine.js               moteur de décision (partagé app réelle + simulateur)
-js/store.js                persistance locale (zones, historique, réglages)
+js/store.js                persistance locale (historique, réglages)
 js/app.js                  câblage UI de l'app réelle (géoloc, DOM, notifications)
 js/simulate.js              câblage UI du simulateur (horloge virtuelle)
-data/zones-sample.json    zones de démonstration (Paris, Lyon, Bruxelles-approx) — à adapter
 manifest.webmanifest      métadonnées PWA (installation écran d'accueil)
 sw.js                      service worker (cache hors-ligne de l'app shell)
 ```

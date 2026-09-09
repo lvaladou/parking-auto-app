@@ -3,24 +3,25 @@
 // (js/engine.js), on a virtual clock — no need to actually drive anywhere
 // to see what the app would have done.
 //
-// Reads the real zones and settings (via Store) so results match what would
+// v1: no zones, no tariffs — every confirmed stop after driving is assumed
+// payant. Reads the real settings (via Store) so results match what would
 // really happen, but never touches the real current session or history —
 // the engine here is wired to a throwaway in-memory session, not localStorage.
 
 let stepSeq = 0;
-let zones = [];
 
-const PRESETS = [
+// Bruxelles uniquement pour l'instant. Coordonnées trouvées par recherche web
+// (pas de géocodeur direct accessible depuis cette session) — précises au
+// niveau de la rue, pas garanties au numéro exact.
+const POINTS_OF_INTEREST = [
   { label: "Personnalisé", lat: null, lon: null },
-  { label: "Domicile (approx. Forest, Bruxelles)", lat: 50.8131, lon: 4.3247 },
+  { label: "Avenue Brugmann 133, Forest", lat: 50.8129, lon: 4.3474 },
+  { label: "Rue Général Capiaumont 20, Etterbeek", lat: 50.8315, lon: 4.3838 },
 ];
 
 document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
-  await Store.seedIfEmpty();
-  zones = Store.getZones();
-
   buildStartPresets();
   document.getElementById("startDatetime").value = defaultDatetimeLocal();
   document.getElementById("addDriveBtn").addEventListener("click", () => addStep("drive"));
@@ -28,37 +29,32 @@ async function init() {
   document.getElementById("runBtn").addEventListener("click", runSimulation);
   document.getElementById("startPreset").addEventListener("change", applyStartPreset);
 
-  // A sensible example scenario to start from: drive somewhere, wait, drive off.
-  addStep("drive");
-  addStep("wait");
-  addStep("drive");
+  // Exemple de départ : Brugmann -> Capiaumont, un arrêt, retour vers Brugmann,
+  // puis un arrêt final — sans cette dernière étape, la simulation s'arrête
+  // pile à l'arrivée et les 2 minutes de confirmation n'ont pas le temps de
+  // s'écouler, donc le rappel "as-tu payé ?" du retour ne se déclenche pas.
+  // (index 0 = Personnalisé, 1 = Brugmann, 2 = Capiaumont dans POINTS_OF_INTEREST)
+  addStep("drive", "2", 30);
+  addStep("wait", null, 90);
+  addStep("drive", "1", 30);
+  addStep("wait", null, 5);
 }
 
 // ---------- Start point ----------
 function buildStartPresets() {
   const sel = document.getElementById("startPreset");
-  const all = [
-    ...PRESETS,
-    ...zones.map((z) => ({ label: `Zone : ${z.name}`, lat: centerOf(z)[0], lon: centerOf(z)[1] })),
-  ];
-  sel.innerHTML = all.map((p, i) => `<option value="${i}">${escapeHtml(p.label)}</option>`).join("");
-  sel.dataset.options = JSON.stringify(all);
-  sel.value = all.length > 1 ? 1 : 0;
+  sel.innerHTML = POINTS_OF_INTEREST.map((p, i) => `<option value="${i}">${escapeHtml(p.label)}</option>`).join("");
+  sel.value = 1;
   applyStartPreset();
 }
 
 function applyStartPreset() {
   const sel = document.getElementById("startPreset");
-  const all = JSON.parse(sel.dataset.options);
-  const p = all[Number(sel.value)];
+  const p = POINTS_OF_INTEREST[Number(sel.value)];
   if (p.lat != null) {
     document.getElementById("startLat").value = p.lat;
     document.getElementById("startLon").value = p.lon;
   }
-}
-
-function centerOf(zone) {
-  return zone.geometry.type === "circle" ? zone.geometry.center : zone.geometry.coordinates[0];
 }
 
 function defaultDatetimeLocal() {
@@ -69,39 +65,37 @@ function defaultDatetimeLocal() {
 }
 
 // ---------- Step rows ----------
-function addStep(type) {
+function addStep(type, defaultDestIndex = null, defaultValue = null) {
   const div = document.createElement("div");
   div.className = "step";
   div.dataset.type = type;
   div.id = `step_${stepSeq++}`;
 
   if (type === "drive") {
-    const zoneOptions = zones.map((z) => `<option value="${z.id}">${escapeHtml(z.name)}</option>`).join("");
+    const options = POINTS_OF_INTEREST.map((p, i) => `<option value="${i}">${escapeHtml(p.label)}</option>`).join("");
     div.innerHTML = `
       <button type="button" class="btn btn-ghost remove-step">✕</button>
       <div class="step-title">🚗 Rouler vers…</div>
       <label>Destination
-        <select class="dest-select">
-          <option value="">Point personnalisé (lat/lon)</option>
-          ${zoneOptions}
-        </select>
+        <select class="dest-select">${options}</select>
       </label>
       <div class="row-inline dest-custom">
         <label>Latitude<input type="number" class="dest-lat" step="0.0001" /></label>
         <label>Longitude<input type="number" class="dest-lon" step="0.0001" /></label>
       </div>
-      <label>Vitesse (km/h)<input type="number" class="drive-speed" value="30" min="1" max="130" /></label>
+      <label>Vitesse (km/h)<input type="number" class="drive-speed" value="${defaultValue || 30}" min="1" max="130" /></label>
     `;
     const destSelect = div.querySelector(".dest-select");
     const destCustom = div.querySelector(".dest-custom");
-    const toggleCustom = () => destCustom.classList.toggle("hidden", !!destSelect.value);
+    if (defaultDestIndex !== null) destSelect.value = defaultDestIndex;
+    const toggleCustom = () => destCustom.classList.toggle("hidden", POINTS_OF_INTEREST[Number(destSelect.value)].lat != null);
     destSelect.addEventListener("change", toggleCustom);
     toggleCustom();
   } else {
     div.innerHTML = `
       <button type="button" class="btn btn-ghost remove-step">✕</button>
       <div class="step-title">⏸️ Rester à l'arrêt…</div>
-      <label>Durée (minutes)<input type="number" class="wait-minutes" value="90" min="1" /></label>
+      <label>Durée (minutes)<input type="number" class="wait-minutes" value="${defaultValue || 90}" min="1" /></label>
     `;
   }
 
@@ -112,16 +106,21 @@ function addStep(type) {
 function readSteps() {
   return [...document.querySelectorAll("#stepsList .step")].map((div) => {
     if (div.dataset.type === "drive") {
-      const zoneId = div.querySelector(".dest-select").value || null;
+      const poi = POINTS_OF_INTEREST[Number(div.querySelector(".dest-select").value)];
       let lat, lon, label;
-      if (zoneId) {
-        const zone = zones.find((z) => z.id === zoneId);
-        [lat, lon] = centerOf(zone);
-        label = zone.name;
+      if (poi && poi.lat != null) {
+        lat = poi.lat;
+        lon = poi.lon;
+        label = poi.label;
       } else {
-        lat = Number(div.querySelector(".dest-lat").value);
-        lon = Number(div.querySelector(".dest-lon").value);
-        label = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+        const latRaw = div.querySelector(".dest-lat").value;
+        const lonRaw = div.querySelector(".dest-lon").value;
+        // An empty field must fail validation below, not silently become 0,0
+        // (Number("") is 0, not NaN — a blank "point personnalisé" would
+        // otherwise simulate a real drive to the Gulf of Guinea).
+        lat = latRaw.trim() === "" ? NaN : Number(latRaw);
+        lon = lonRaw.trim() === "" ? NaN : Number(lonRaw);
+        label = Number.isNaN(lat) || Number.isNaN(lon) ? "point incomplet" : `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
       }
       return { type: "drive", lat, lon, label, speedKmh: Number(div.querySelector(".drive-speed").value) };
     }
@@ -131,8 +130,10 @@ function readSteps() {
 
 // ---------- Simulation ----------
 function runSimulation() {
-  const startLat = Number(document.getElementById("startLat").value);
-  const startLon = Number(document.getElementById("startLon").value);
+  const startLatRaw = document.getElementById("startLat").value;
+  const startLonRaw = document.getElementById("startLon").value;
+  const startLat = startLatRaw.trim() === "" ? NaN : Number(startLatRaw);
+  const startLon = startLonRaw.trim() === "" ? NaN : Number(startLonRaw);
   const startDt = document.getElementById("startDatetime").value;
   if (!startDt || Number.isNaN(startLat) || Number.isNaN(startLon)) {
     alert("Merci de renseigner le point de départ (latitude, longitude) et l'heure de départ.");
@@ -149,50 +150,32 @@ function runSimulation() {
   let simPos = [startLat, startLon];
   let inMemorySession = null;
   const sessionRecords = [];
-  let lastZoneStatusId; // undefined = not yet known; used to log zone transitions only
 
   const engine = new ParkingEngine({
-    getZones: Store.getZones, // read-only — same zones as the real app
     getSettings: Store.getSettings, // read-only — same thresholds as the real app
     getCurrentSession: () => inMemorySession,
     setCurrentSession: (s) => {
       inMemorySession = s;
     },
     onEvent: (event) => {
+      // Use the event's own timestamp (startedAt/endedAt), not the outer
+      // `simTime` variable — simulateDrive/simulateWait each advance their
+      // own local `simTime` while looping, so the outer one is stale here
+      // (frozen at the current leg's start) until the function returns.
       if (event.type === "sessionStarted") {
-        const triggerLabel =
-          event.trigger === "motion-auto" ? "automatique (conduite → arrêt détecté)"
-          : event.trigger === "zone-banner" ? "manuel (bannière de zone)"
-          : "manuel";
-        log.push(
-          `🟢 ${fmt(simTime)} — Suivi DÉMARRÉ (${triggerLabel})` +
-            (event.zone ? ` — zone : ${event.zone.name} (${event.zone.tariff.perHour.toFixed(2)} €/h)` : " — hors zone connue, tarif par défaut")
-        );
+        const triggerLabel = event.trigger === "motion-auto" ? "automatique (arrêt confirmé)" : "manuel";
+        log.push(`🟢 ${fmt(new Date(event.session.startedAt).getTime())} — Suivi DÉMARRÉ (${triggerLabel})`);
+        log.push(`   📱 "🅿️ Oh oh… — As-tu bien pensé à payer ton stationnement ?"`);
       }
       if (event.type === "sessionEnded") {
-        const reasonLabel =
-          event.reason === "auto-gps" ? "automatique — distance dépassée"
-          : event.reason === "auto-drive" ? "automatique — redémarrage détecté"
-          : "manuel";
         const mins = Math.round(event.record.durationMs / 60000);
-        log.push(
-          `🔴 ${fmt(simTime)} — Suivi TERMINÉ (${reasonLabel}) — durée ${mins} min — coût estimé ${event.record.estimatedCost.toFixed(2)} €`
-        );
+        log.push(`🔴 ${fmt(new Date(event.record.endedAt).getTime())} — Suivi TERMINÉ (redémarrage confirmé) — durée ${mins} min`);
+        log.push(`   📱 "🚗 Oh oh… — As-tu arrêté ton paiement ?"`);
         sessionRecords.push(event.record);
       }
-      if (event.type === "probableParkNoZone") {
-        log.push(`🅿️ ${fmt(simTime)} — Arrêt après conduite détecté, mais hors zone payante connue : suivi non démarré automatiquement.`);
-      }
-      if (event.type === "zoneStatus") {
-        const id = event.zone ? event.zone.id : null;
-        if (id !== lastZoneStatusId) {
-          log.push(
-            event.zone
-              ? `ℹ️ ${fmt(simTime)} — Entrée dans la zone payante "${event.zone.name}" (${event.zone.tariff.perHour.toFixed(2)} €/h)`
-              : `ℹ️ ${fmt(simTime)} — Sortie de la zone payante`
-          );
-          lastZoneStatusId = id;
-        }
+      if (event.type === "leftUnconfirmed") {
+        log.push(`🟠 ${fmt(new Date(engine.currentTime).getTime())} — Redémarrage confirmé, mais aucun suivi n'était actif`);
+        log.push(`   📱 "🚗 Oh oh… — As-tu arrêté ton paiement ?"`);
       }
     },
   });
@@ -233,7 +216,10 @@ function simulateDrive(engine, log, from, to, label, speedKmh, startTime) {
     engine.feedPosition(pos, simTime, speedMps);
   }
   simTime += Math.max(0, totalSec % fixIntervalSec) * 1000;
-  engine.feedPosition(to, simTime, speedMps);
+  // Speed is 0 at the arrival fix (you've stopped), not the driving speed —
+  // otherwise the "below threshold" streak wouldn't start until the wait
+  // step's first fix, adding a spurious ~30s of simulation-only lag.
+  engine.feedPosition(to, simTime, 0);
   log.push(`📍 ${fmt(simTime)} — Arrivée (${to[0].toFixed(4)}, ${to[1].toFixed(4)})`);
   return simTime;
 }
@@ -275,18 +261,10 @@ function renderResults(log, sessionRecords, activeSession) {
     const div = document.createElement("div");
     div.className = "summary-item";
     const mins = Math.round(r.durationMs / 60000);
-    div.innerHTML = `<strong>${escapeHtml(r.zoneName || "Zone inconnue")}</strong><br>
-      ${mins} min · ${r.estimatedCost.toFixed(2)} € · démarré : ${escapeHtml(r.startTrigger)} · arrêté : ${escapeHtml(r.endReason)}`;
+    div.innerHTML = `<strong>${mins} min</strong><br>
+      démarré : ${escapeHtml(r.startTrigger)} · arrêté : ${escapeHtml(r.endReason)}`;
     summary.appendChild(div);
   });
-
-  if (sessionRecords.length > 1) {
-    const total = sessionRecords.reduce((s, r) => s + r.estimatedCost, 0);
-    const totalDiv = document.createElement("p");
-    totalDiv.className = "cost";
-    totalDiv.textContent = `Total estimé : ${total.toFixed(2)} €`;
-    summary.appendChild(totalDiv);
-  }
 
   if (activeSession) {
     const div = document.createElement("div");
