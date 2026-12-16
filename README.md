@@ -46,14 +46,18 @@ voiture utilise le Bluetooth classique (profils A2DP/HFP), invisible pour
 n'importe quelle page web, sur iPhone comme sur Android. Ce n'est possible
 qu'en app native — hors périmètre de cette PWA.
 
-La règle (réglages **Seuil de vitesse** et **Minutes de confirmation**,
-20 km/h et 2 min par défaut) :
+La règle (réglages **Seuil "conduite"**, **Seuil "arrêté"** et **Minutes de
+confirmation** — 20 km/h, 5 km/h et 2 min par défaut) :
 
-- Vitesse **≥ seuil en continu pendant N minutes** → « as-tu arrêté ton
-  paiement ? ». Si un suivi était actif, il se termine. Sinon, l'alerte
-  apparaît quand même (rappel indépendant de l'état interne).
-- Vitesse **< seuil en continu pendant N minutes** → « as-tu bien pensé à
-  payer ton stationnement ? ». Si aucun suivi n'était actif, il démarre.
+- Vitesse **≥ seuil "conduite" en continu pendant N minutes** → « as-tu
+  arrêté ton paiement ? ». Si un suivi était actif, il se termine. Sinon,
+  l'alerte apparaît quand même (rappel indépendant de l'état interne).
+- Vitesse **< seuil "arrêté" en continu pendant N minutes** → « as-tu bien
+  pensé à payer ton stationnement ? ». Si aucun suivi n'était actif, il
+  démarre.
+- **Entre les deux seuils** (trafic lent, zone 30) : l'état et son
+  chronomètre restent inchangés — ni confirmé, ni réinitialisé — pour
+  qu'une conduite lente ne soit jamais prise pour un stationnement.
 - Chaque alerte ne se déclenche qu'une fois par changement d'état continu
   (pas de répétition tant que vous restez dans le même état).
 
@@ -109,6 +113,32 @@ l'installer sur téléphone :
   fond que sur iOS, mais aucune des deux ne garantit un suivi 100% fiable
   écran éteint — une vraie app native (Swift/Kotlin) avec géofencing système
   serait nécessaire pour lever cette limite complètement.
+
+## Notifications sur Android — pièges rencontrés en conditions réelles
+
+Trois couches distinctes peuvent chacune bloquer silencieusement l'affichage
+d'une notification, sans la moindre erreur JS visible — rencontrées et
+corrigées une par une en testant sur un vrai téléphone :
+
+1. **`new Notification(...)` est interdit sur Android Chrome** — il lève
+   `TypeError: Illegal constructor`. Il faut passer par
+   `ServiceWorkerRegistration.showNotification()` (c'est ce que fait
+   `notify()` dans `js/app.js`, avec repli sur le constructeur classique pour
+   les plateformes qui en ont besoin).
+2. **Réglage Android par site** (Paramètres → Apps → Chrome →
+   Notifications → *nom du site*) peut être désactivé indépendamment de la
+   permission JS (`Notification.permission` peut afficher `"granted"` alors
+   que ce réglage-ci coupe quand même l'affichage).
+3. **Filtre anti-spam de Chrome** — un nouveau site sans historique
+   d'interaction peut voir ses notifications regroupées sous un bandeau
+   générique « Possible spam », cachant le contenu réel. Il faut taper
+   « Show notifications » dans ce bandeau pour que Chrome fasse confiance au
+   site.
+
+Le bouton **« Tester la notification »** dans Réglages exécute le même code
+pas à pas et affiche chaque étape à l'écran (permission, service worker,
+erreur exacte le cas échéant) — le seul moyen pratique de diagnostiquer ça
+sur un téléphone qu'on ne peut pas inspecter directement.
 
 ## Structure
 

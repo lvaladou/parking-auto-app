@@ -10,7 +10,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 9 · 2026-09-10";
+const APP_VERSION = "build 10 · 2026-09-10";
 
 const els = {};
 let watchId = null;

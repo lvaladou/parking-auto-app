@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS = {
   watchAccuracy: "high", // "high" | "balanced"
   drivingSpeedKmh: 20, // sustained speed above this = "driving"
   stoppedSpeedKmh: 5, // sustained speed below this = "stopped" (walking pace and below)
-  confirmMinutes: 1, // minutes continuously above/below its threshold before firing an alert
+  confirmMinutes: 2, // minutes continuously above/below its threshold before firing an alert
 };
 
 const Store = {
