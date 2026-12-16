@@ -8,6 +8,10 @@
 // ("as-tu payé ?" / "as-tu arrêté ton paiement ?"), independently of
 // whether a session is currently tracked.
 
+// Bumped on every deploy — shown on screen so you can confirm you're
+// actually running the latest version (not a stale cached/installed copy).
+const APP_VERSION = "build 7 · 2026-09-10";
+
 const els = {};
 let watchId = null;
 let timerInterval = null;
@@ -21,6 +25,7 @@ async function init() {
   wireHomeActions();
   wireSettingsTab();
 
+  els.appVersion.textContent = APP_VERSION;
   loadSettingsIntoForm();
   renderHistory();
 
@@ -62,7 +67,7 @@ function cacheEls() {
   [
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
-    "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo",
+    "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
     "historyList", "historyTotal",
     "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
