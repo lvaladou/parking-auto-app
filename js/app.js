@@ -35,6 +35,19 @@ async function init() {
     navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW registration failed", e));
   }
 
+  updateNotifPermUI();
+  if (els.requestNotifBtn) {
+    els.requestNotifBtn.addEventListener("click", async () => {
+      if ("Notification" in window) {
+        await Notification.requestPermission();
+        updateNotifPermUI();
+      }
+    });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") updateNotifPermUI();
+  });
+
   const current = Store.getCurrentSession();
   if (current) {
     showParkedUI(current);
@@ -47,6 +60,7 @@ function cacheEls() {
   [
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
+    "notifPermCard", "requestNotifBtn", "notifDeniedCard",
     "historyList", "historyTotal",
     "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
@@ -86,15 +100,19 @@ function startGeolocationWatch() {
   els.requestPermBtn.addEventListener("click", () => {
     navigator.geolocation.getCurrentPosition(() => els.permissionsCard.classList.add("hidden"), onPositionError);
   });
-
-  if ("Notification" in window && Notification.permission === "default") {
-    // Ask lazily on first user interaction rather than on load.
-    document.body.addEventListener("click", requestNotifPermOnce, { once: true });
-  }
 }
 
-function requestNotifPermOnce() {
-  if (Store.getSettings().notificationsEnabled) Notification.requestPermission();
+/** Shows the right notification-permission card (or none), and re-checks on tab focus
+ * in case the user changed the browser/OS setting while the app was in the background. */
+function updateNotifPermUI() {
+  if (!("Notification" in window)) {
+    els.notifPermCard?.classList.add("hidden");
+    els.notifDeniedCard?.classList.add("hidden");
+    return;
+  }
+  const perm = Notification.permission;
+  els.notifPermCard.classList.toggle("hidden", perm !== "default" || !Store.getSettings().notificationsEnabled);
+  els.notifDeniedCard.classList.toggle("hidden", perm !== "denied" || !Store.getSettings().notificationsEnabled);
 }
 
 function onPositionError(err) {
@@ -257,4 +275,5 @@ function saveSettingsFromForm() {
   els.setDrivingSpeedVal.textContent = `${settings.drivingSpeedKmh} km/h`;
   els.setStoppedSpeedVal.textContent = `${settings.stoppedSpeedKmh} km/h`;
   els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
+  updateNotifPermUI();
 }

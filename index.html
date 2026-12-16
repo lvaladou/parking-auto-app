@@ -34,6 +34,18 @@
       <p>📍 La géolocalisation est nécessaire pour détecter automatiquement votre départ et votre arrivée.</p>
       <button id="requestPermBtn" class="btn btn-primary">Activer la localisation</button>
     </section>
+
+    <section id="notifPermCard" class="card warn hidden">
+      <p>🔔 Sans notifications autorisées, le suivi fonctionne mais vous ne recevrez pas les rappels
+        « as-tu payé ? » / « as-tu arrêté ton paiement ? ».</p>
+      <button id="requestNotifBtn" class="btn btn-primary">Activer les notifications</button>
+    </section>
+
+    <section id="notifDeniedCard" class="card warn hidden">
+      <p>🔕 Les notifications sont bloquées pour cette app. Pour les réactiver, c'est un réglage du
+        navigateur, pas de l'app : ouvrez les paramètres du site (généralement ⓘ ou 🔒 à côté de
+        l'adresse, ou Menu → Infos sur l'appli) et autorisez les notifications.</p>
+    </section>
   </main>
 
   <main id="view-history" class="view hidden">
