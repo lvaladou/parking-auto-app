@@ -10,7 +10,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 7 · 2026-09-10";
+const APP_VERSION = "build 8 · 2026-09-10";
 
 const els = {};
 let watchId = null;
@@ -174,8 +174,8 @@ function updateDebugInfo(event) {
   if (!els.debugInfo) return;
   const speedTxt = event.speedKmh === null ? "?" : event.speedKmh.toFixed(1);
   const stateLabel = event.state === "above" ? "conduite" : event.state === "below" ? "arrêté" : "zone tampon";
-  const secLeft = Math.max(0, Math.round((event.confirmMs - event.elapsedMs) / 1000));
-  const progressTxt = event.state === "ambiguous" ? "" : ` · confirmation dans ${secLeft}s`;
+  const secLeft = Math.round((event.confirmMs - event.elapsedMs) / 1000);
+  const progressTxt = event.state === "ambiguous" ? "" : secLeft > 0 ? ` · confirmation dans ${secLeft}s` : " · déjà confirmé";
   const accTxt = lastAccuracy !== null ? ` · précision GPS ±${Math.round(lastAccuracy)}m` : "";
   els.debugInfo.textContent = `${speedTxt} km/h · ${stateLabel}${progressTxt}${accTxt}`;
 }
@@ -217,11 +217,29 @@ function showIdleUI() {
 }
 
 // ---------- Notifications ----------
-function notify(title, body) {
+async function notify(title, body) {
   const settings = Store.getSettings();
   if (!settings.notificationsEnabled) return;
-  if ("Notification" in window && Notification.permission === "granted") {
-    new Notification(title, { body, icon: "icons/icon.svg" });
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+
+  const options = { body, icon: "icons/icon.svg" };
+  // Android Chrome throws "Illegal constructor" on `new Notification(...)` —
+  // it requires going through a service worker registration instead. Try
+  // that first (we already register one unconditionally), and fall back to
+  // the plain constructor for platforms where that's what's needed instead.
+  if ("serviceWorker" in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(title, options);
+      return;
+    } catch (e) {
+      console.warn("showNotification via service worker failed, falling back", e);
+    }
+  }
+  try {
+    new Notification(title, options);
+  } catch (e) {
+    console.warn("Notification constructor failed", e);
   }
 }
 
