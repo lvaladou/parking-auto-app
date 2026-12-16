@@ -5,6 +5,7 @@ const STORAGE_KEYS = {
   sessions: "parking.sessions.v4",
   currentSession: "parking.currentSession.v4",
   settings: "parking.settings.v4",
+  motionState: "parking.motionState.v1",
 };
 
 const DEFAULT_SETTINGS = {
@@ -42,6 +43,17 @@ const Store = {
   },
   setSettings(settings) {
     localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+  },
+
+  /** The engine's above/below-threshold streak progress — persisted so a
+   * page reload (common on mobile: screen lock, backgrounded tab eviction)
+   * resumes the confirmation countdown instead of silently restarting it. */
+  getMotionState() {
+    const raw = localStorage.getItem(STORAGE_KEYS.motionState);
+    return raw ? JSON.parse(raw) : null;
+  },
+  setMotionState(state) {
+    localStorage.setItem(STORAGE_KEYS.motionState, JSON.stringify(state));
   },
 
   exportAll() {

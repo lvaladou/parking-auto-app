@@ -33,24 +33,46 @@ class ParkingEngine {
    * @param {() => Settings} getSettings - { drivingSpeedKmh, stoppedSpeedKmh, confirmMinutes }
    * @param {() => Session|null} getCurrentSession
    * @param {(session: Session|null) => void} setCurrentSession
+   * @param {() => MotionState|null} [getMotionState] - persists the above/below
+   *   streak timers across page reloads (real mobile browsers routinely
+   *   reload a backgrounded tab, e.g. after the screen locks — without this,
+   *   every reload silently restarts the confirmation countdown from zero
+   *   and a real stop/departure might never get far enough to fire).
+   *   Omit for a one-shot run (e.g. the simulator) where that doesn't apply.
+   * @param {(state: MotionState) => void} [setMotionState]
    * @param {(event: object) => void} [onEvent] - see event types below.
    */
-  constructor({ getSettings, getCurrentSession, setCurrentSession, onEvent }) {
+  constructor({ getSettings, getCurrentSession, setCurrentSession, getMotionState, setMotionState, onEvent }) {
     this.getSettings = getSettings;
     this.getCurrentSession = getCurrentSession;
     this.setCurrentSession = setCurrentSession;
+    this.getMotionState = getMotionState || (() => null);
+    this.setMotionState = setMotionState || (() => {});
     this.onEvent = onEvent || (() => {});
     this.reset();
   }
 
-  /** Clears all in-memory motion-tracking state (not the persisted session). */
+  /** Clears all in-memory motion-tracking state (not the persisted session) —
+   * or restores it from storage, when a previous run left some behind. */
   reset() {
-    this.lastFix = null; // { position, time } of the previous GPS reading
+    const saved = this.getMotionState();
+    this.lastFix = saved?.lastFix ?? null; // { position, time } of the previous GPS reading
     this.currentTime = null; // most recent fix's timestamp — see _now()
-    this.aboveSinceTs = null; // when the current "speed >= threshold" streak began
-    this.belowSinceTs = null; // when the current "speed < threshold" streak began
-    this.firedAbove = false; // "arrêté" already fired for the current above-streak
-    this.firedBelow = false; // "payé" already fired for the current below-streak
+    this.aboveSinceTs = saved?.aboveSinceTs ?? null; // when the current "speed >= threshold" streak began
+    this.belowSinceTs = saved?.belowSinceTs ?? null; // when the current "speed < threshold" streak began
+    this.firedAbove = saved?.firedAbove ?? false; // "arrêté" already fired for the current above-streak
+    this.firedBelow = saved?.firedBelow ?? false; // "payé" already fired for the current below-streak
+  }
+
+  /** Snapshots the fields a reload needs to resume mid-streak. */
+  _persistMotionState() {
+    this.setMotionState({
+      lastFix: this.lastFix,
+      aboveSinceTs: this.aboveSinceTs,
+      belowSinceTs: this.belowSinceTs,
+      firedAbove: this.firedAbove,
+      firedBelow: this.firedBelow,
+    });
   }
 
   /**
@@ -82,6 +104,7 @@ class ParkingEngine {
     if (speedKmh !== null) this._updateThreshold(speedKmh, time);
 
     this.lastFix = { position, time };
+    this._persistMotionState();
   }
 
   _updateThreshold(speedKmh, now) {

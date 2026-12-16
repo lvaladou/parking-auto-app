@@ -28,6 +28,8 @@ async function init() {
     getSettings: Store.getSettings,
     getCurrentSession: Store.getCurrentSession,
     setCurrentSession: Store.setCurrentSession,
+    getMotionState: Store.getMotionState,
+    setMotionState: Store.setMotionState,
     onEvent: handleEngineEvent,
   });
 
