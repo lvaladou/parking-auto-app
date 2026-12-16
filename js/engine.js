@@ -87,6 +87,8 @@ class ParkingEngine {
   _updateThreshold(speedKmh, now) {
     const settings = this.getSettings();
     const confirmMs = settings.confirmMinutes * 60000;
+    let state = "ambiguous";
+    let elapsedMs = 0;
 
     if (speedKmh >= settings.drivingSpeedKmh) {
       if (this.aboveSinceTs === null) {
@@ -94,7 +96,9 @@ class ParkingEngine {
         this.firedAbove = false;
       }
       this.belowSinceTs = null;
-      if (!this.firedAbove && now - this.aboveSinceTs >= confirmMs) {
+      state = "above";
+      elapsedMs = now - this.aboveSinceTs;
+      if (!this.firedAbove && elapsedMs >= confirmMs) {
         this.firedAbove = true;
         const current = this.getCurrentSession();
         if (current) this.endSession(current, "auto-drive");
@@ -106,7 +110,9 @@ class ParkingEngine {
         this.firedBelow = false;
       }
       this.aboveSinceTs = null;
-      if (!this.firedBelow && now - this.belowSinceTs >= confirmMs) {
+      state = "below";
+      elapsedMs = now - this.belowSinceTs;
+      if (!this.firedBelow && elapsedMs >= confirmMs) {
         this.firedBelow = true;
         if (!this.getCurrentSession()) this.startSession("motion-auto");
       }
@@ -115,6 +121,12 @@ class ParkingEngine {
     // deliberately leave both streaks untouched — neither confirms nor
     // resets — so a dip into that range doesn't cost you your progress
     // toward either alert.
+
+    // Diagnostic event, fired on every fix regardless of outcome — lets the
+    // UI show live speed/streak state, which is the only practical way to
+    // debug real-device GPS behavior (noise, missing speed field, etc.)
+    // that a headless/simulated test can't reproduce.
+    this.onEvent({ type: "speedUpdate", speedKmh, state, elapsedMs, confirmMs });
   }
 
   /** `trigger`: "manual" | "motion-auto". */

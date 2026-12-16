@@ -60,7 +60,7 @@ function cacheEls() {
   [
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
-    "notifPermCard", "requestNotifBtn", "notifDeniedCard",
+    "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo",
     "historyList", "historyTotal",
     "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
@@ -122,10 +122,13 @@ function onPositionError(err) {
   console.warn("Geolocation error", err);
 }
 
+let lastAccuracy = null;
+
 function onPosition(pos) {
   els.permissionsCard.classList.add("hidden");
   const position = [pos.coords.latitude, pos.coords.longitude];
   const speedMps = typeof pos.coords.speed === "number" ? pos.coords.speed : null;
+  lastAccuracy = typeof pos.coords.accuracy === "number" ? pos.coords.accuracy : null;
   engine.feedPosition(position, Date.now(), speedMps);
 }
 
@@ -148,9 +151,26 @@ function handleEngineEvent(event) {
       // worth the reminder.
       notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
+    case "speedUpdate":
+      updateDebugInfo(event);
+      break;
     default:
       break;
   }
+}
+
+/** Live diagnostic line — speed, state, streak progress. Real-device GPS
+ * behaves very differently from simulated/headless tests (missing speed
+ * field, position jitter), so seeing this is the only practical way to
+ * debug detection issues reported from an actual phone. */
+function updateDebugInfo(event) {
+  if (!els.debugInfo) return;
+  const speedTxt = event.speedKmh === null ? "?" : event.speedKmh.toFixed(1);
+  const stateLabel = event.state === "above" ? "conduite" : event.state === "below" ? "arrêté" : "zone tampon";
+  const secLeft = Math.max(0, Math.round((event.confirmMs - event.elapsedMs) / 1000));
+  const progressTxt = event.state === "ambiguous" ? "" : ` · confirmation dans ${secLeft}s`;
+  const accTxt = lastAccuracy !== null ? ` · précision GPS ±${Math.round(lastAccuracy)}m` : "";
+  els.debugInfo.textContent = `${speedTxt} km/h · ${stateLabel}${progressTxt}${accTxt}`;
 }
 
 // ---------- Session lifecycle (UI-triggered) ----------
