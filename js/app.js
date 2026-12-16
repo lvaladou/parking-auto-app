@@ -10,7 +10,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 8 · 2026-09-10";
+const APP_VERSION = "build 9 · 2026-09-10";
 
 const els = {};
 let watchId = null;
@@ -68,6 +68,7 @@ function cacheEls() {
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
+    "notifDiag", "testNotifBtn",
     "historyList", "historyTotal",
     "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
@@ -217,30 +218,63 @@ function showIdleUI() {
 }
 
 // ---------- Notifications ----------
-async function notify(title, body) {
-  const settings = Store.getSettings();
-  if (!settings.notificationsEnabled) return;
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
+
+/**
+ * Tries to show a notification and returns a human-readable trail of every
+ * step attempted — used both for the real app's silent fire-and-forget
+ * notify() and for the on-screen "Tester la notification" button in
+ * Réglages, which is the only practical way to see *why* a notification
+ * didn't appear on a device we can't otherwise inspect.
+ */
+async function attemptNotification(title, body) {
+  const trail = [];
+  const log = (msg) => trail.push(msg);
+
+  log(`Notification" in window : ${"Notification" in window}`);
+  if (!("Notification" in window)) {
+    log("ARRÊT — ce navigateur n'a pas l'API Notification.");
+    return trail;
+  }
+
+  log(`Notification.permission : ${Notification.permission}`);
+  if (Notification.permission !== "granted") {
+    log("ARRÊT — permission non accordée.");
+    return trail;
+  }
 
   const options = { body, icon: "icons/icon.svg" };
+  log(`"serviceWorker" in navigator : ${"serviceWorker" in navigator}`);
+
   // Android Chrome throws "Illegal constructor" on `new Notification(...)` —
   // it requires going through a service worker registration instead. Try
   // that first (we already register one unconditionally), and fall back to
   // the plain constructor for platforms where that's what's needed instead.
   if ("serviceWorker" in navigator) {
     try {
+      log("Attente de navigator.serviceWorker.ready…");
       const reg = await navigator.serviceWorker.ready;
+      log(`SW prêt — scope=${reg.scope}, active=${!!reg.active}`);
       await reg.showNotification(title, options);
-      return;
+      log("reg.showNotification() : aucune erreur levée.");
+      return trail;
     } catch (e) {
-      console.warn("showNotification via service worker failed, falling back", e);
+      log(`reg.showNotification() a échoué : ${e.name} — ${e.message}`);
     }
   }
   try {
     new Notification(title, options);
+    log("new Notification() : aucune erreur levée.");
   } catch (e) {
-    console.warn("Notification constructor failed", e);
+    log(`new Notification() a échoué : ${e.name} — ${e.message}`);
   }
+  return trail;
+}
+
+async function notify(title, body) {
+  const settings = Store.getSettings();
+  if (!settings.notificationsEnabled) return;
+  const trail = await attemptNotification(title, body);
+  console.log("notify() —", trail.join(" | "));
 }
 
 // ---------- History tab ----------
@@ -277,6 +311,12 @@ function wireSettingsTab() {
   els.setStoppedSpeed.addEventListener("input", saveSettingsFromForm);
   els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
+
+  els.testNotifBtn.addEventListener("click", async () => {
+    els.notifDiag.textContent = "Test en cours…";
+    const trail = await attemptNotification("🧪 Test", "Si vous voyez ceci, les notifications fonctionnent.");
+    els.notifDiag.textContent = trail.join("\n");
+  });
 
   els.exportBtn.addEventListener("click", () => {
     const data = Store.exportAll();
