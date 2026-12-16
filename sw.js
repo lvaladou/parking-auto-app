@@ -1,6 +1,6 @@
 // Minimal offline app-shell cache. No network calls are required at runtime.
 
-const CACHE_NAME = "parking-auto-v3";
+const CACHE_NAME = "parking-auto-v4";
 const ASSETS = [
   "./",
   "index.html",
@@ -31,16 +31,17 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  // Network-first: always serve the latest version when online, so a new
+  // deploy shows up on next reload without needing a CACHE_NAME bump to
+  // force it. Falls back to the cached copy only when the network fails
+  // (offline), which is all this cache is really for.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          return res;
-        })
-        .catch(() => cached);
-    })
+    fetch(event.request)
+      .then((res) => {
+        const clone = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        return res;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
