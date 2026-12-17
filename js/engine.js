@@ -229,6 +229,17 @@ class ParkingEngine {
     const durationMs = now - new Date(session.startedAt).getTime();
     const record = { ...session, endedAt: new Date(now).toISOString(), endReason: reason, durationMs };
     this.setCurrentSession(null);
+    // Ending a session always resolves the arrival cycle — otherwise a
+    // manual "J'ai payé" stop (which bypasses _update's own reset, done
+    // there only for the auto-drive path) leaves cas2Phase stuck on
+    // "awaiting" and the engine nags every 30s forever with no session
+    // left to show for it. lastAboveTs=null disarms the "none" phase too,
+    // so it won't instantly re-arm itself on the very next fix.
+    this.cas2Phase = "none";
+    this.dormantUntilTs = null;
+    this.lastPromptTs = null;
+    this.lastAboveTs = null;
+    this._persistMotionState();
     this.onEvent({ type: "sessionEnded", record, reason });
     return record;
   }
