@@ -5,7 +5,7 @@ const STORAGE_KEYS = {
   sessions: "parking.sessions.v4",
   currentSession: "parking.currentSession.v4",
   settings: "parking.settings.v5",
-  motionState: "parking.motionState.v2",
+  motionState: "parking.motionState.v3",
 };
 
 const DEFAULT_SETTINGS = {
