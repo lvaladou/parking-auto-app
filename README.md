@@ -1,14 +1,18 @@
 # Parking Auto
 
-Application web (PWA) qui répond à deux besoins avec une seule règle,
-symétrique :
+Application web (PWA) qui répond à deux besoins avec une seule règle de
+vitesse GPS, utilisée différemment dans chaque sens :
 
-1. **Vous vous garez** → dès que votre vitesse GPS reste sous un seuil
-   pendant N minutes, l'app vous demande : « as-tu bien pensé à payer ton
-   stationnement ? »
-2. **Vous partez** → dès que votre vitesse GPS reste au-dessus de ce seuil
-   pendant N minutes, l'app vous demande : « as-tu arrêté ton paiement ? »
-   — même si elle ne vous a pas vu arriver à cet endroit.
+1. **Vous partez** → dès que votre vitesse atteint le seuil (25 km/h par
+   défaut), à condition d'être restée en dessous sans interruption pendant
+   les N minutes précédentes (5 min par défaut), l'app vous demande
+   **aussitôt** : « as-tu arrêté ton paiement ? ». Pas besoin de rouler
+   longtemps après — un stop ou un feu juste après être reparti ne change
+   rien, seul l'instant du démarrage compte.
+2. **Vous vous garez** → une fois le seuil atteint au moins une fois, s'il
+   n'est pas réatteint pendant N minutes (peu importe les variations en
+   dessous entre-temps — trafic, manœuvre), l'app vous demande : « as-tu
+   bien pensé à payer ton stationnement ? »
 
 **Version 1 — modèle volontairement simple :** pas de zones géolocalisées, pas
 de tarifs. L'app suppose que **tout endroit où vous vous arrêtez après avoir
@@ -24,47 +28,53 @@ moyen de paiement. Toutes les données restent en local sur l'appareil
    puis `http://localhost:8000` (la géoloc fonctionne aussi sur `localhost` en
    HTTP).
 2. Autoriser la géolocalisation, puis les notifications si proposé.
-3. Sur l'écran **Accueil** : dès que votre vitesse GPS reste sous le seuil
-   pendant le délai réglé, l'app **démarre le suivi toute seule** et vous
-   demande si vous avez payé. Vous pouvez aussi démarrer manuellement avec
-   "Je me gare ici".
-4. Le suivi s'arrête **automatiquement** dès que votre vitesse GPS reste
-   au-dessus du seuil pendant ce même délai — l'app vous demande alors si
-   vous avez arrêté votre paiement. Ce rappel apparaît même sans suivi actif
-   (ex. l'app ne vous a pas vu arriver à cet endroit).
-5. **Historique** liste les stationnements passés avec durée, et la façon
+3. Sur l'écran **Accueil** : dès que l'arrivée est confirmée (voir règle
+   ci-dessous), l'app **démarre le suivi toute seule** et vous demande si
+   vous avez payé. Vous pouvez aussi démarrer manuellement avec "Je me gare
+   ici".
+4. Le suivi s'arrête **automatiquement**, immédiatement au moment où vous
+   redémarrez (si l'arrêt précédent avait duré au moins N minutes).
+5. **Embouteillage** : si le rappel « as-tu payé ? » apparaît alors que vous
+   êtes juste bloqué dans le trafic, indiquez dans combien de minutes vous
+   pensez arriver — l'app se tait jusque-là (moins le délai de confirmation),
+   puis revérifie. Sans réponse, elle relance le rappel toutes les 30
+   secondes (tant que l'app reste active) jusqu'à ce que vous répondiez ou
+   repartiez.
+6. **Historique** liste les stationnements passés avec durée, et la façon
    dont le suivi a démarré/s'est terminé (auto ou manuel).
 
 ## La règle de détection
 
-Une seule règle, symétrique, basée uniquement sur la vitesse GPS — pas de
-Bluetooth, pas de capteur de mouvement, pas de zones ni de distance.
-**Pourquoi pas le Bluetooth de l'autoradio ?** L'API Web Bluetooth
-utilisable dans un navigateur ne couvre que le Bluetooth basse consommation
-(BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio d'une
-voiture utilise le Bluetooth classique (profils A2DP/HFP), invisible pour
+Un seul seuil de vitesse — pas de Bluetooth, pas de capteur de mouvement, pas
+de zones ni de distance. **Pourquoi pas le Bluetooth de l'autoradio ?** L'API
+Web Bluetooth utilisable dans un navigateur ne couvre que le Bluetooth basse
+consommation (BLE/GATT — capteurs, montres…) ; la connexion mains-libres/audio
+d'une voiture utilise le Bluetooth classique (profils A2DP/HFP), invisible pour
 n'importe quelle page web, sur iPhone comme sur Android. Ce n'est possible
 qu'en app native — hors périmètre de cette PWA.
 
-La règle (réglages **Seuil "conduite"**, **Seuil "arrêté"** et **Minutes de
-confirmation** — 20 km/h, 5 km/h et 2 min par défaut) :
+La règle (réglages **Seuil de vitesse** et **Minutes avant l'alerte** —
+25 km/h et 5 min par défaut) :
 
-- Vitesse **≥ seuil "conduite" en continu pendant N minutes** → « as-tu
-  arrêté ton paiement ? ». Si un suivi était actif, il se termine. Sinon,
-  l'alerte apparaît quand même (rappel indépendant de l'état interne).
-- Vitesse **< seuil "arrêté" en continu pendant N minutes** → « as-tu bien
-  pensé à payer ton stationnement ? ». Si aucun suivi n'était actif, il
-  démarre.
-- **Entre les deux seuils** (trafic lent, zone 30) : l'état et son
-  chronomètre restent inchangés — ni confirmé, ni réinitialisé — pour
-  qu'une conduite lente ne soit jamais prise pour un stationnement.
-- Chaque alerte ne se déclenche qu'une fois par changement d'état continu
-  (pas de répétition tant que vous restez dans le même état).
+- **Départ** — vitesse ≥ seuil **à l'instant précis** où elle le franchit,
+  si elle était restée en continu sous le seuil pendant les N minutes
+  précédentes → « as-tu arrêté ton paiement ? ». Si un suivi était actif, il
+  se termine ; sinon l'alerte apparaît quand même (rappel indépendant de
+  l'état interne — ex. l'app ne vous a pas vu arriver à cet endroit).
+- **Arrivée** — une fois le seuil atteint au moins une fois, s'il n'est plus
+  jamais réatteint pendant N minutes d'affilée → « as-tu bien pensé à payer
+  ton stationnement ? ». Démarre le suivi si aucun n'était actif.
+  - Si ignorée : le rappel se répète toutes les 30 secondes (tant que l'app
+    reste active — mêmes limites de fond que le reste) jusqu'au départ ou à
+    une réponse.
+  - Répondre avec un nombre de minutes (ex. embouteillage, ETA 12 min) met
+    l'alerte en dormance pendant (ETA − N minutes), puis la fait revérifier
+    automatiquement.
 
-Limites assumées : un très long arrêt en circulation dense (plus long que le
-délai réglé) déclencherait le même rappel qu'un vrai stationnement — réduire
-le délai de confirmation augmente ce risque, l'augmenter réduit la
-réactivité. Ajustez les seuils dans **Réglages** selon votre usage.
+Limites assumées : rouler en continu sous le seuil pendant plus de N minutes
+(bouchon, rue lente) sans jamais le réatteindre déclenche le même rappel
+qu'un vrai stationnement — c'est justement ce que couvre la réponse ETA.
+Ajustez les seuils dans **Réglages** selon votre usage.
 
 ## Simulateur de scénario (`simulate.html`)
 
@@ -76,7 +86,9 @@ horloge virtuelle à travers le **même moteur de décision que l'app réelle**
 (`js/engine.js`, partagé entre les deux), pas une resimulation approximative :
 mêmes réglages, mêmes seuils. Le résultat affiche un journal horodaté
 (démarrages/arrêts automatiques et leur déclencheur, durée). Il n'écrit jamais
-dans votre session ou historique réels.
+dans votre session ou historique réels. (Le cycle interactif ETA/dormance
+n'est pas simulé pour l'instant — seul le scénario de base démarrage/arrêt
+est couvert.)
 
 Les points de départ/destination prédéfinis se limitent pour l'instant à deux
 adresses de test à Bruxelles (avenue Brugmann, Forest ; rue Général

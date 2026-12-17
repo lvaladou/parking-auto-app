@@ -49,6 +49,17 @@
         navigateur, pas de l'app : ouvrez les paramètres du site (généralement ⓘ ou 🔒 à côté de
         l'adresse, ou Menu → Infos sur l'appli) et autorisez les notifications.</p>
     </section>
+
+    <section id="etaPromptCard" class="card warn hidden">
+      <p>🚦 Es-tu bloqué dans le trafic, ou bien garé ? Si tu penses encore rouler, indique dans
+        combien de minutes tu comptes arriver — l'app arrêtera de te redemander jusque-là.</p>
+      <label>Minutes avant d'arriver
+        <input type="number" id="etaMinutesInput" min="0" step="1" placeholder="ex: 12" />
+      </label>
+      <button id="etaSubmitBtn" class="btn btn-primary">Confirmer</button>
+      <p class="hint">Sans réponse, l'app continue à demander toutes les 30 secondes tant que vous
+        n'avez pas redémarré.</p>
+    </section>
   </main>
 
   <main id="view-history" class="view hidden">
@@ -62,16 +73,12 @@
   <main id="view-settings" class="view hidden">
     <section class="card">
       <h2>Réglages</h2>
-      <label>Seuil "conduite" (km/h)
-        <input type="range" id="setDrivingSpeed" min="10" max="40" step="1" />
-        <span id="setDrivingSpeedVal"></span>
+      <label>Seuil de vitesse (km/h)
+        <input type="range" id="setSpeedThreshold" min="10" max="50" step="1" />
+        <span id="setSpeedThresholdVal"></span>
       </label>
-      <label>Seuil "arrêté" (km/h)
-        <input type="range" id="setStoppedSpeed" min="1" max="15" step="1" />
-        <span id="setStoppedSpeedVal"></span>
-      </label>
-      <label>Minutes continues au-dessus/en-dessous d'un seuil avant l'alerte
-        <input type="range" id="setConfirmMinutes" min="1" max="5" step="1" />
+      <label>Minutes avant l'alerte
+        <input type="range" id="setConfirmMinutes" min="1" max="10" step="1" />
         <span id="setConfirmMinutesVal"></span>
       </label>
       <label class="row"><input type="checkbox" id="setNotif" /> Notifications</label>
@@ -103,15 +110,26 @@
         suivi + rappel, pas un moyen de paiement.
       </p>
       <p class="hint">
-        <strong>Comment ça se déclenche :</strong> deux seuils, symétriques. Si votre vitesse GPS
-        reste sous le seuil "arrêté" (5 km/h par défaut) pendant le délai réglé (2 min par défaut),
-        l'app suppose que vous venez de vous garer et vous demande : « as-tu bien pensé à payer ton
-        stationnement ? ». Si votre vitesse reste au-dessus du seuil "conduite" (20 km/h par défaut)
-        pendant ce même délai, l'app suppose que vous venez de partir et vous demande : « as-tu arrêté
-        ton paiement ? » (même si elle ne vous a pas vu arriver à cet endroit). Entre les deux seuils
-        (trafic lent, zone 30) : rien ne se passe, pour éviter un faux rappel pendant que vous conduisez
-        encore. (Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web, sur
-        aucun téléphone — voir le README pour le détail technique.)
+        <strong>Comment ça se déclenche :</strong> un seul seuil de vitesse (25 km/h par défaut), utilisé
+        différemment dans chaque sens.
+      </p>
+      <p class="hint">
+        <strong>Départ</strong> — dès que la vitesse atteint le seuil, <em>à condition</em> d'être restée
+        en dessous sans interruption pendant le délai réglé (5 min par défaut) juste avant : l'app
+        demande aussitôt « as-tu arrêté ton paiement ? ». Pas besoin de rouler longtemps après — un stop
+        ou un feu juste après être reparti ne change rien, c'est l'instant du démarrage qui compte.
+      </p>
+      <p class="hint">
+        <strong>Arrivée</strong> — une fois la vitesse atteinte au moins une fois, si elle ne la
+        ratteint plus pendant le délai réglé (peu importe les variations en dessous entre-temps),
+        l'app demande « as-tu bien pensé à payer ton stationnement ? ». Sans réponse, elle redemande
+        toutes les 30 secondes (seulement si l'app reste active) jusqu'à ce que vous repartiez ou
+        indiquiez un temps d'attente estimé (ex. bloqué dans le trafic).
+      </p>
+      <p class="hint">
+        Ce deuxième rappel apparaît même sans suivi en cours (ex. l'app ne vous a pas vu arriver à cet
+        endroit). Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web,
+        sur aucun téléphone — voir le README pour le détail technique.
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)

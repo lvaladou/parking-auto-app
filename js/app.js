@@ -3,14 +3,13 @@
 // with the scenario simulator (simulate.html) — this file only wires that
 // engine to the DOM, localStorage and the Notification API.
 //
-// v1: no zones, no tariffs, no distance check — a single symmetric rule:
-// speed continuously above/below a threshold for N minutes fires a warning
-// ("as-tu payé ?" / "as-tu arrêté ton paiement ?"), independently of
-// whether a session is currently tracked.
+// v2: single speed threshold, asymmetric rule — see js/engine.js for the
+// exact "départ instantané / arrivée après N minutes sans reratteindre le
+// seuil" logic, including the traffic-jam ETA/dormancy cycle.
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 10 · 2026-09-10";
+const APP_VERSION = "build 11 · 2026-12-17";
 
 const els = {};
 let watchId = null;
@@ -24,6 +23,7 @@ async function init() {
   wireNav();
   wireHomeActions();
   wireSettingsTab();
+  wireEtaPrompt();
 
   els.appVersion.textContent = APP_VERSION;
   loadSettingsIntoForm();
@@ -69,8 +69,9 @@ function cacheEls() {
     "stopBtn", "permissionsCard", "requestPermBtn",
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
     "notifDiag", "testNotifBtn",
+    "etaPromptCard", "etaMinutesInput", "etaSubmitBtn",
     "historyList", "historyTotal",
-    "setDrivingSpeed", "setDrivingSpeedVal", "setStoppedSpeed", "setStoppedSpeedVal",
+    "setSpeedThreshold", "setSpeedThresholdVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
     "setNotif", "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
@@ -144,20 +145,36 @@ function onPosition(pos) {
 function handleEngineEvent(event) {
   switch (event.type) {
     case "sessionStarted":
+      // No notify() here — it always fires alongside the first
+      // "stoppedTooLong" event, which handles the notification itself.
       showParkedUI(event.session);
-      notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;
     case "sessionEnded":
+      // Likewise, "leftParking" (which always accompanies this when a
+      // session was active) handles the notification — avoids firing twice.
       Store.addSession(event.record);
       showIdleUI();
       renderHistory();
+      break;
+    case "leftParking":
+      // Cas 1 — départ : fires once, right at the instant speed crosses
+      // back above the threshold after a confirmed stop.
+      els.etaPromptCard.classList.add("hidden");
       notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
     case "leftUnconfirmed":
-      // You've been driving for the confirmation window with no tracked
-      // session (e.g. the app never saw you arrive at this spot) — still
-      // worth the reminder.
-      notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
+      // Same crossing, but no session had been tracked — e.g. the app
+      // never saw you arrive at this spot. Still worth the reminder (the
+      // notify() call itself lives on "leftParking", which always fires
+      // alongside this one — nothing to do here beyond hiding the prompt).
+      els.etaPromptCard.classList.add("hidden");
+      break;
+    case "stoppedTooLong":
+      // Cas 2 — arrivée : fires once the threshold hasn't been reached for
+      // the confirm window, then every 30s (while the app is active) until
+      // resolved — by driving off, or by answering the ETA prompt below.
+      els.etaPromptCard.classList.remove("hidden");
+      notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;
     case "speedUpdate":
       updateDebugInfo(event);
@@ -174,11 +191,25 @@ function handleEngineEvent(event) {
 function updateDebugInfo(event) {
   if (!els.debugInfo) return;
   const speedTxt = event.speedKmh === null ? "?" : event.speedKmh.toFixed(1);
-  const stateLabel = event.state === "above" ? "conduite" : event.state === "below" ? "arrêté" : "zone tampon";
-  const secLeft = Math.round((event.confirmMs - event.elapsedMs) / 1000);
-  const progressTxt = event.state === "ambiguous" ? "" : secLeft > 0 ? ` · confirmation dans ${secLeft}s` : " · déjà confirmé";
   const accTxt = lastAccuracy !== null ? ` · précision GPS ±${Math.round(lastAccuracy)}m` : "";
-  els.debugInfo.textContent = `${speedTxt} km/h · ${stateLabel}${progressTxt}${accTxt}`;
+
+  if (event.state === "above") {
+    els.debugInfo.textContent = `${speedTxt} km/h · conduite${accTxt}`;
+    return;
+  }
+
+  // "below": what we show depends on the cas-2 phase.
+  if (event.cas2Phase === "dormant") {
+    const secLeft = Math.max(0, Math.round((event.dormantUntilTs - Date.now()) / 1000));
+    els.debugInfo.textContent = `${speedTxt} km/h · arrêté · en dormance (${secLeft}s)${accTxt}`;
+  } else if (event.cas2Phase === "awaiting") {
+    els.debugInfo.textContent = `${speedTxt} km/h · arrêté · en attente de réponse${accTxt}`;
+  } else if (event.lastAboveTs === null) {
+    els.debugInfo.textContent = `${speedTxt} km/h · arrêté (jamais confirmé en conduite)${accTxt}`;
+  } else {
+    const secLeft = Math.max(0, Math.round((event.confirmMs - (Date.now() - event.lastAboveTs)) / 1000));
+    els.debugInfo.textContent = `${speedTxt} km/h · arrêté · alerte dans ${secLeft}s${accTxt}`;
+  }
 }
 
 // ---------- Session lifecycle (UI-triggered) ----------
@@ -187,6 +218,16 @@ function wireHomeActions() {
   els.stopBtn.addEventListener("click", () => {
     const current = Store.getCurrentSession();
     if (current) engine.endSession(current, "manual");
+  });
+}
+
+function wireEtaPrompt() {
+  els.etaSubmitBtn.addEventListener("click", () => {
+    const minutes = Number(els.etaMinutesInput.value);
+    if (!Number.isFinite(minutes) || minutes < 0) return;
+    engine.provideEta(minutes);
+    els.etaPromptCard.classList.add("hidden");
+    els.etaMinutesInput.value = "";
   });
 }
 
@@ -215,6 +256,7 @@ function showIdleUI() {
   els.idlePanel.classList.remove("hidden");
   els.statusBadge.textContent = "Inactif";
   els.statusBadge.classList.remove("badge-parked");
+  els.etaPromptCard.classList.add("hidden");
 }
 
 // ---------- Notifications ----------
@@ -307,8 +349,7 @@ function renderHistory() {
 
 // ---------- Settings tab ----------
 function wireSettingsTab() {
-  els.setDrivingSpeed.addEventListener("input", saveSettingsFromForm);
-  els.setStoppedSpeed.addEventListener("input", saveSettingsFromForm);
+  els.setSpeedThreshold.addEventListener("input", saveSettingsFromForm);
   els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
 
@@ -339,10 +380,8 @@ function wireSettingsTab() {
 
 function loadSettingsIntoForm() {
   const s = Store.getSettings();
-  els.setDrivingSpeed.value = s.drivingSpeedKmh;
-  els.setDrivingSpeedVal.textContent = `${s.drivingSpeedKmh} km/h`;
-  els.setStoppedSpeed.value = s.stoppedSpeedKmh;
-  els.setStoppedSpeedVal.textContent = `${s.stoppedSpeedKmh} km/h`;
+  els.setSpeedThreshold.value = s.speedThresholdKmh;
+  els.setSpeedThresholdVal.textContent = `${s.speedThresholdKmh} km/h`;
   els.setConfirmMinutes.value = s.confirmMinutes;
   els.setConfirmMinutesVal.textContent = `${s.confirmMinutes} min`;
   els.setNotif.checked = s.notificationsEnabled;
@@ -350,15 +389,13 @@ function loadSettingsIntoForm() {
 
 function saveSettingsFromForm() {
   const settings = {
-    drivingSpeedKmh: Number(els.setDrivingSpeed.value),
-    stoppedSpeedKmh: Number(els.setStoppedSpeed.value),
+    speedThresholdKmh: Number(els.setSpeedThreshold.value),
     confirmMinutes: Number(els.setConfirmMinutes.value),
     notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
   };
   Store.setSettings(settings);
-  els.setDrivingSpeedVal.textContent = `${settings.drivingSpeedKmh} km/h`;
-  els.setStoppedSpeedVal.textContent = `${settings.stoppedSpeedKmh} km/h`;
+  els.setSpeedThresholdVal.textContent = `${settings.speedThresholdKmh} km/h`;
   els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
   updateNotifPermUI();
 }

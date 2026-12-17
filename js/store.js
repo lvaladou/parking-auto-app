@@ -4,16 +4,15 @@
 const STORAGE_KEYS = {
   sessions: "parking.sessions.v4",
   currentSession: "parking.currentSession.v4",
-  settings: "parking.settings.v4",
-  motionState: "parking.motionState.v1",
+  settings: "parking.settings.v5",
+  motionState: "parking.motionState.v2",
 };
 
 const DEFAULT_SETTINGS = {
   notificationsEnabled: true,
   watchAccuracy: "high", // "high" | "balanced"
-  drivingSpeedKmh: 20, // sustained speed above this = "driving"
-  stoppedSpeedKmh: 5, // sustained speed below this = "stopped" (walking pace and below)
-  confirmMinutes: 2, // minutes continuously above/below its threshold before firing an alert
+  speedThresholdKmh: 25, // single threshold used both ways (see js/engine.js for the asymmetric rule)
+  confirmMinutes: 5, // minutes below/since the threshold before firing an alert
 };
 
 const Store = {

@@ -3,24 +3,29 @@
 // simulator (simulate.html) trustworthy: it runs this exact same code, not
 // a reimplementation that could quietly drift from the real app's behavior.
 //
-// The rule (symmetric, speed-only, with a buffer zone between two
-// thresholds so real slow driving — traffic, a 30 km/h zone — doesn't read
-// as "parked"):
-//   - Speed stays >= drivingSpeedKmh for confirmMinutes straight -> fire
-//     "arrêté" (you've been driving long enough that you've clearly left —
-//     reminds you to stop paying).
-//   - Speed stays < stoppedSpeedKmh for confirmMinutes straight -> fire
-//     "payé" (you've been stopped long enough that you've clearly parked —
-//     reminds you to pay).
-//   - Speed between the two thresholds is ambiguous — the current state and
-//     its confirmation timer are left untouched (hysteresis), rather than
-//     resetting or advancing either streak.
-// Each fires once per continuous streak, independently of whether a
-// session is currently tracked — e.g. leaving a spot the app never saw you
-// arrive at (it was already parked when the app started watching) still
-// warns you to check you've stopped paying. When a "payé" fires, tracking
-// starts (for duration/history); when "arrêté" fires, it ends whatever
-// tracking was in progress, if any.
+// The rule — a single speed threshold (speedThresholdKmh, 25 km/h default),
+// used asymmetrically in each direction:
+//
+//   Cas 1 — départ : the INSTANT speed reaches the threshold, *provided*
+//   speed has been continuously below it for the preceding confirmMinutes
+//   (5 min default) — fires "leftParking" right away. No need to sustain
+//   the high speed afterwards: a stop sign or light right after pulling
+//   out doesn't delay or cancel this.
+//
+//   Cas 2 — arrivée : once the threshold has been reached at least once,
+//   if it is then not reached again for confirmMinutes straight (speed can
+//   wander anywhere below it meanwhile — slow traffic, maneuvering into a
+//   spot, a dead stop, all the same) — fires "stoppedTooLong" ("as-tu
+//   payé ?"). If ignored, it repeats every 30s (real time, so only while
+//   the app is actually running — see js/app.js) until either the
+//   threshold is reached again (cas 1 cancels the whole cycle) or the
+//   caller supplies an ETA via provideEta(), which goes dormant for
+//   (eta - confirmMinutes) minutes before re-checking.
+//
+// Independent of whether a session is currently tracked — e.g. leaving a
+// spot the app never saw you arrive at still warns you to check you've
+// stopped paying ("leftUnconfirmed"). A "stoppedTooLong" first-time event
+// starts tracking (for duration/history); "leftParking" ends it.
 //
 // Callers (js/app.js for the real app, js/simulate.js for the simulator)
 // inject how settings are read and how the "current session" is persisted,
@@ -28,19 +33,19 @@
 //
 // Requires js/geo.js to be loaded first (speedKmhBetween).
 
+const NAG_INTERVAL_MS = 30000;
+
 class ParkingEngine {
   /**
-   * @param {() => Settings} getSettings - { drivingSpeedKmh, stoppedSpeedKmh, confirmMinutes }
+   * @param {() => Settings} getSettings - { speedThresholdKmh, confirmMinutes }
    * @param {() => Session|null} getCurrentSession
    * @param {(session: Session|null) => void} setCurrentSession
-   * @param {() => MotionState|null} [getMotionState] - persists the above/below
-   *   streak timers across page reloads (real mobile browsers routinely
-   *   reload a backgrounded tab, e.g. after the screen locks — without this,
-   *   every reload silently restarts the confirmation countdown from zero
-   *   and a real stop/departure might never get far enough to fire).
-   *   Omit for a one-shot run (e.g. the simulator) where that doesn't apply.
+   * @param {() => MotionState|null} [getMotionState] - persists state across
+   *   page reloads (real mobile browsers routinely reload a backgrounded
+   *   tab, e.g. after the screen locks). Omit for a one-shot run (e.g. the
+   *   simulator) where that doesn't apply.
    * @param {(state: MotionState) => void} [setMotionState]
-   * @param {(event: object) => void} [onEvent] - see event types below.
+   * @param {(event: object) => void} [onEvent] - see event types above/below.
    */
   constructor({ getSettings, getCurrentSession, setCurrentSession, getMotionState, setMotionState, onEvent }) {
     this.getSettings = getSettings;
@@ -52,26 +57,28 @@ class ParkingEngine {
     this.reset();
   }
 
-  /** Clears all in-memory motion-tracking state (not the persisted session) —
-   * or restores it from storage, when a previous run left some behind. */
+  /** Clears all in-memory state — or restores it from storage, when a
+   * previous run left some behind. */
   reset() {
     const saved = this.getMotionState();
     this.lastFix = saved?.lastFix ?? null; // { position, time } of the previous GPS reading
     this.currentTime = null; // most recent fix's timestamp — see _now()
-    this.aboveSinceTs = saved?.aboveSinceTs ?? null; // when the current "speed >= threshold" streak began
-    this.belowSinceTs = saved?.belowSinceTs ?? null; // when the current "speed < threshold" streak began
-    this.firedAbove = saved?.firedAbove ?? false; // "arrêté" already fired for the current above-streak
-    this.firedBelow = saved?.firedBelow ?? false; // "payé" already fired for the current below-streak
+    this.belowSinceTs = saved?.belowSinceTs ?? null; // start of the current continuous "below threshold" streak (null while at/above)
+    this.lastAboveTs = saved?.lastAboveTs ?? null; // most recent moment at/above the threshold (null until it's happened at least once)
+    this.cas2Phase = saved?.cas2Phase ?? "none"; // "none" | "awaiting" | "dormant"
+    this.dormantUntilTs = saved?.dormantUntilTs ?? null; // when a provided ETA's dormancy ends
+    this.lastPromptTs = saved?.lastPromptTs ?? null; // last time we fired/nagged "stoppedTooLong"
   }
 
-  /** Snapshots the fields a reload needs to resume mid-streak. */
+  /** Snapshots the fields a reload needs to resume exactly where it left off. */
   _persistMotionState() {
     this.setMotionState({
       lastFix: this.lastFix,
-      aboveSinceTs: this.aboveSinceTs,
       belowSinceTs: this.belowSinceTs,
-      firedAbove: this.firedAbove,
-      firedBelow: this.firedBelow,
+      lastAboveTs: this.lastAboveTs,
+      cas2Phase: this.cas2Phase,
+      dormantUntilTs: this.dormantUntilTs,
+      lastPromptTs: this.lastPromptTs,
     });
   }
 
@@ -101,55 +108,105 @@ class ParkingEngine {
       speedKmh = speedKmhBetween(this.lastFix, { position, time });
     }
 
-    if (speedKmh !== null) this._updateThreshold(speedKmh, time);
+    if (speedKmh !== null) this._update(speedKmh, time);
 
     this.lastFix = { position, time };
     this._persistMotionState();
   }
 
-  _updateThreshold(speedKmh, now) {
+  _update(speedKmh, now) {
     const settings = this.getSettings();
+    const threshold = settings.speedThresholdKmh;
     const confirmMs = settings.confirmMinutes * 60000;
-    let state = "ambiguous";
-    let elapsedMs = 0;
+    const wasBelow = this.belowSinceTs !== null;
 
-    if (speedKmh >= settings.drivingSpeedKmh) {
-      if (this.aboveSinceTs === null) {
-        this.aboveSinceTs = now;
-        this.firedAbove = false;
+    if (speedKmh >= threshold) {
+      if (wasBelow) {
+        // The crossing instant: check cas 1's precondition right now, once.
+        const belowDurationMs = now - this.belowSinceTs;
+        if (belowDurationMs >= confirmMs) {
+          const current = this.getCurrentSession();
+          if (current) this.endSession(current, "auto-drive");
+          else this.onEvent({ type: "leftUnconfirmed" }); // warn even with no tracked session
+          this.onEvent({ type: "leftParking", belowDurationMs });
+        }
       }
       this.belowSinceTs = null;
-      state = "above";
-      elapsedMs = now - this.aboveSinceTs;
-      if (!this.firedAbove && elapsedMs >= confirmMs) {
-        this.firedAbove = true;
-        const current = this.getCurrentSession();
-        if (current) this.endSession(current, "auto-drive");
-        else this.onEvent({ type: "leftUnconfirmed" }); // warn even with no tracked session
-      }
-    } else if (speedKmh < settings.stoppedSpeedKmh) {
-      if (this.belowSinceTs === null) {
-        this.belowSinceTs = now;
-        this.firedBelow = false;
-      }
-      this.aboveSinceTs = null;
-      state = "below";
-      elapsedMs = now - this.belowSinceTs;
-      if (!this.firedBelow && elapsedMs >= confirmMs) {
-        this.firedBelow = true;
-        if (!this.getCurrentSession()) this.startSession("motion-auto");
-      }
+      this.lastAboveTs = now;
+      // Any resumption of real speed cancels the arrival cycle entirely —
+      // a fresh departure/stop cycle starts clean from here.
+      this.cas2Phase = "none";
+      this.dormantUntilTs = null;
+      this.lastPromptTs = null;
+    } else {
+      if (this.belowSinceTs === null) this.belowSinceTs = now;
+      this._checkCas2(now, confirmMs);
     }
-    // Between the two thresholds (e.g. slow traffic, a 30 km/h zone):
-    // deliberately leave both streaks untouched — neither confirms nor
-    // resets — so a dip into that range doesn't cost you your progress
-    // toward either alert.
 
-    // Diagnostic event, fired on every fix regardless of outcome — lets the
-    // UI show live speed/streak state, which is the only practical way to
-    // debug real-device GPS behavior (noise, missing speed field, etc.)
-    // that a headless/simulated test can't reproduce.
-    this.onEvent({ type: "speedUpdate", speedKmh, state, elapsedMs, confirmMs });
+    this.onEvent({
+      type: "speedUpdate",
+      speedKmh,
+      state: speedKmh >= threshold ? "above" : "below",
+      belowSinceTs: this.belowSinceTs,
+      lastAboveTs: this.lastAboveTs,
+      confirmMs,
+      cas2Phase: this.cas2Phase,
+      dormantUntilTs: this.dormantUntilTs,
+    });
+  }
+
+  _checkCas2(now, confirmMs) {
+    if (this.cas2Phase === "dormant") {
+      if (now < this.dormantUntilTs) return; // still asleep, nothing to do
+      this.cas2Phase = "none"; // wake up and fall through to re-check below
+    }
+
+    if (this.cas2Phase === "none") {
+      if (this.lastAboveTs !== null && now - this.lastAboveTs >= confirmMs) {
+        this.cas2Phase = "awaiting";
+        this.lastPromptTs = now;
+        if (!this.getCurrentSession()) this.startSession("motion-auto");
+        this.onEvent({ type: "stoppedTooLong", firstTime: true });
+      }
+      return;
+    }
+
+    if (this.cas2Phase === "awaiting" && now - this.lastPromptTs >= NAG_INTERVAL_MS) {
+      this.lastPromptTs = now;
+      this.onEvent({ type: "stoppedTooLong", firstTime: false });
+    }
+  }
+
+  /**
+   * Call when the user answers the "combien de minutes penses-tu encore
+   * rouler ?" prompt (e.g. stuck in traffic). Goes dormant for
+   * (etaMinutes - confirmMinutes), then re-checks automatically.
+   */
+  provideEta(etaMinutes) {
+    const settings = this.getSettings();
+    const now = this._now();
+    const dormantMinutes = Math.max(0, etaMinutes - settings.confirmMinutes);
+    this.dormantUntilTs = now + dormantMinutes * 60000;
+    this.cas2Phase = "dormant";
+    if (dormantMinutes === 0) {
+      // Already past the confirm window — re-check right away instead of
+      // waiting for the next GPS fix.
+      this._checkCas2(now, settings.confirmMinutes * 60000);
+    } else {
+      // Let the UI refresh immediately rather than waiting for the next GPS
+      // fix (which may be a while, especially while genuinely stationary).
+      this.onEvent({
+        type: "speedUpdate",
+        speedKmh: null,
+        state: "below",
+        belowSinceTs: this.belowSinceTs,
+        lastAboveTs: this.lastAboveTs,
+        confirmMs: settings.confirmMinutes * 60000,
+        cas2Phase: this.cas2Phase,
+        dormantUntilTs: this.dormantUntilTs,
+      });
+    }
+    this._persistMotionState();
   }
 
   /** `trigger`: "manual" | "motion-auto". */
