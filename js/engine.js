@@ -16,11 +16,11 @@
 //   if it is then not reached again for confirmMinutes straight (speed can
 //   wander anywhere below it meanwhile — slow traffic, maneuvering into a
 //   spot, a dead stop, all the same) — fires "stoppedTooLong" ("as-tu
-//   payé ?"). If ignored, it repeats every 30s (real time, so only while
-//   the app is actually running — see js/app.js) until either the
-//   threshold is reached again (cas 1 cancels the whole cycle) or the
-//   caller supplies an ETA via provideEta(), which goes dormant for
-//   (eta - confirmMinutes) minutes before re-checking.
+//   payé ?") exactly once, then stays silent (no point nagging someone
+//   parked for hours at work) until either the threshold is reached again
+//   (cas 1 cancels the whole cycle) or the caller supplies an ETA via
+//   provideEta(), which goes dormant for (eta - confirmMinutes) minutes
+//   before re-checking.
 //
 // Independent of whether a session is currently tracked — e.g. leaving a
 // spot the app never saw you arrive at still warns you to check you've
@@ -32,8 +32,6 @@
 // and receive events to update their own UI/storage/notifications.
 //
 // Requires js/geo.js to be loaded first (speedKmhBetween).
-
-const NAG_INTERVAL_MS = 30000;
 
 class ParkingEngine {
   /**
@@ -67,7 +65,6 @@ class ParkingEngine {
     this.lastAboveTs = saved?.lastAboveTs ?? null; // most recent moment at/above the threshold (null until it's happened at least once)
     this.cas2Phase = saved?.cas2Phase ?? "none"; // "none" | "awaiting" | "dormant"
     this.dormantUntilTs = saved?.dormantUntilTs ?? null; // when a provided ETA's dormancy ends
-    this.lastPromptTs = saved?.lastPromptTs ?? null; // last time we fired/nagged "stoppedTooLong"
   }
 
   /** Snapshots the fields a reload needs to resume exactly where it left off. */
@@ -78,7 +75,6 @@ class ParkingEngine {
       lastAboveTs: this.lastAboveTs,
       cas2Phase: this.cas2Phase,
       dormantUntilTs: this.dormantUntilTs,
-      lastPromptTs: this.lastPromptTs,
     });
   }
 
@@ -137,7 +133,6 @@ class ParkingEngine {
       // a fresh departure/stop cycle starts clean from here.
       this.cas2Phase = "none";
       this.dormantUntilTs = null;
-      this.lastPromptTs = null;
     } else {
       if (this.belowSinceTs === null) this.belowSinceTs = now;
       this._checkCas2(now, confirmMs);
@@ -164,17 +159,14 @@ class ParkingEngine {
     if (this.cas2Phase === "none") {
       if (this.lastAboveTs !== null && now - this.lastAboveTs >= confirmMs) {
         this.cas2Phase = "awaiting";
-        this.lastPromptTs = now;
         if (!this.getCurrentSession()) this.startSession("motion-auto");
-        this.onEvent({ type: "stoppedTooLong", firstTime: true });
+        this.onEvent({ type: "stoppedTooLong" });
       }
       return;
     }
 
-    if (this.cas2Phase === "awaiting" && now - this.lastPromptTs >= NAG_INTERVAL_MS) {
-      this.lastPromptTs = now;
-      this.onEvent({ type: "stoppedTooLong", firstTime: false });
-    }
+    // cas2Phase === "awaiting": already notified once — stay silent until
+    // cas 1 resets the cycle (driving off) or provideEta() goes dormant.
   }
 
   /**
@@ -232,12 +224,11 @@ class ParkingEngine {
     // Ending a session always resolves the arrival cycle — otherwise a
     // manual "J'ai payé" stop (which bypasses _update's own reset, done
     // there only for the auto-drive path) leaves cas2Phase stuck on
-    // "awaiting" and the engine nags every 30s forever with no session
-    // left to show for it. lastAboveTs=null disarms the "none" phase too,
-    // so it won't instantly re-arm itself on the very next fix.
+    // "awaiting" with no session left to show for it. lastAboveTs=null
+    // disarms the "none" phase too, so it won't instantly re-arm itself on
+    // the very next fix.
     this.cas2Phase = "none";
     this.dormantUntilTs = null;
-    this.lastPromptTs = null;
     this.lastAboveTs = null;
     this._persistMotionState();
     this.onEvent({ type: "sessionEnded", record, reason });
