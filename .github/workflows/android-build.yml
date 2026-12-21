@@ -46,13 +46,40 @@ jobs:
       # placeholder outpaced what's genuinely released. Discover whatever
       # the latest real platform is instead of hardcoding a guess, and pin
       # the Gradle project to that.
-      - name: Accept SDK licenses and install the latest available platform
+      - name: Accept SDK licenses and install the latest actually-installable platform
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          LATEST_PLATFORM=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-[0-9]+' | sed 's/platforms;android-//' | sort -n -u | tail -1)
-          echo "Latest available platform: android-$LATEST_PLATFORM"
-          sdkmanager --install "platform-tools" "platforms;android-$LATEST_PLATFORM"
-          echo "ANDROID_COMPILE_SDK=$LATEST_PLATFORM" >> "$GITHUB_ENV"
+          sdkmanager --install "platform-tools"
+          # `--list` includes preview/future entries that are merely announced
+          # in the repository metadata, not yet actually downloadable — the
+          # single highest number it reports can 404 on install (confirmed:
+          # android-38 was listed but "Failed to find package" on install).
+          # Walk down from the highest listed candidate until one installs.
+          CANDIDATES=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-[0-9]+' | sed 's/platforms;android-//' | sort -n -u -r)
+          echo "Candidate platforms (highest first): $CANDIDATES"
+          INSTALLED=""
+          for P in $CANDIDATES; do
+            echo "Trying platforms;android-$P ..."
+            # `|| true` + testing $OUTPUT afterwards (rather than piping
+            # sdkmanager straight into grep) deliberately avoids `pipefail`:
+            # piped directly, sdkmanager's own non-zero exit on a 404'd
+            # package would dominate the pipeline's status regardless of
+            # what grep matched, making this `if` always false either way.
+            OUTPUT=$(sdkmanager --install "platforms;android-$P" 2>&1) || true
+            echo "$OUTPUT"
+            if echo "$OUTPUT" | grep -q "Failed to find package"; then
+              echo "  -> not actually installable, trying the next one down"
+              continue
+            fi
+            INSTALLED="$P"
+            break
+          done
+          if [ -z "$INSTALLED" ]; then
+            echo "::error::No installable Android platform found among: $CANDIDATES"
+            exit 1
+          fi
+          echo "Installed platforms;android-$INSTALLED"
+          echo "ANDROID_COMPILE_SDK=$INSTALLED" >> "$GITHUB_ENV"
 
       - name: Pin compileSdk/targetSdk to the installed platform
         run: |
