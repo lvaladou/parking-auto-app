@@ -8,7 +8,7 @@
 //
 //   Cas 1 — départ : the INSTANT speed reaches the threshold, *provided*
 //   speed has been continuously below it for the preceding confirmMinutes
-//   (5 min default) — fires "leftParking" right away. No need to sustain
+//   (2 min default) — fires "leftParking" right away. No need to sustain
 //   the high speed afterwards: a stop sign or light right after pulling
 //   out doesn't delay or cancel this.
 //
