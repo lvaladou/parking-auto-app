@@ -1,5 +1,11 @@
 apply plugin: 'com.android.application'
-apply plugin: 'kotlin-android'
+// No explicit Kotlin plugin: this AGP version (9.4.1) registers Kotlin
+// support itself now (confirmed — node_modules/@capacitor/local-notifications
+// /android/build.gradle uses a `kotlin { jvmToolchain(21) }` block without
+// ever applying org.jetbrains.kotlin.android/'kotlin-android' at all).
+// Applying it explicitly here collided with AGP's own registration:
+// "Cannot add extension with name 'kotlin', as there is an extension
+// already registered with that name."
 
 def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
 def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
