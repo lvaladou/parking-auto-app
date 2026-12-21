@@ -44,7 +44,7 @@ class ParkingBgGeoPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun checkPermissions(call: PluginCall) {
+    override fun checkPermissions(call: PluginCall) {
         val result = JSObject()
         result.put("location", getPermissionState("location").toString())
         result.put("backgroundLocation", getPermissionState("backgroundLocation").toString())
@@ -53,7 +53,7 @@ class ParkingBgGeoPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun requestPermissions(call: PluginCall) {
+    override fun requestPermissions(call: PluginCall) {
         // Foreground location must be granted before Android will even show the
         // "Allow all the time" background-location prompt, so request them in
         // two steps rather than all at once.

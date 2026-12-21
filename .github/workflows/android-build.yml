@@ -40,51 +40,26 @@ jobs:
           echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
 
-      # The Capacitor template's variables.gradle pins compileSdk/targetSdk
-      # to 37, which doesn't actually exist in Google's real SDK repository
-      # (confirmed: "Failed to find package 'platforms;android-37'") — that
-      # placeholder outpaced what's genuinely released. Discover whatever
-      # the latest real platform is instead of hardcoding a guess, and pin
-      # the Gradle project to that.
-      - name: Accept SDK licenses and install the latest actually-installable platform
+      # platforms;android-37 is genuinely real — a transitive androidx.core
+      # 1.19.1 dependency explicitly requires compileSdk >= 37 — but our own
+      # manual `sdkmanager --install` for it 404s ("Failed to find package"),
+      # most likely because the pinned cmdline-tools build above is older
+      # than whatever repository-manifest schema Google's real servers now
+      # serve, not because the platform doesn't exist. Rather than chase SDK
+      # tool/manifest version skew further, accept licenses, make a
+      # best-effort (non-fatal) attempt to pre-install it, and otherwise
+      # trust AGP's own built-in auto-download (which ships inside AGP
+      # 9.4.1 itself, so it isn't subject to the same version-skew problem)
+      # to fetch whatever compileSdk actually asks for during the build.
+      - name: Accept SDK licenses
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools"
-          # `--list` includes preview/future entries that are merely announced
-          # in the repository metadata, not yet actually downloadable — the
-          # single highest number it reports can 404 on install (confirmed:
-          # android-38 was listed but "Failed to find package" on install).
-          # Walk down from the highest listed candidate until one installs.
-          CANDIDATES=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-[0-9]+' | sed 's/platforms;android-//' | sort -n -u -r)
-          echo "Candidate platforms (highest first): $CANDIDATES"
-          INSTALLED=""
-          for P in $CANDIDATES; do
-            echo "Trying platforms;android-$P ..."
-            # `|| true` + testing $OUTPUT afterwards (rather than piping
-            # sdkmanager straight into grep) deliberately avoids `pipefail`:
-            # piped directly, sdkmanager's own non-zero exit on a 404'd
-            # package would dominate the pipeline's status regardless of
-            # what grep matched, making this `if` always false either way.
-            OUTPUT=$(sdkmanager --install "platforms;android-$P" 2>&1) || true
-            echo "$OUTPUT"
-            if echo "$OUTPUT" | grep -q "Failed to find package"; then
-              echo "  -> not actually installable, trying the next one down"
-              continue
-            fi
-            INSTALLED="$P"
-            break
-          done
-          if [ -z "$INSTALLED" ]; then
-            echo "::error::No installable Android platform found among: $CANDIDATES"
-            exit 1
-          fi
-          echo "Installed platforms;android-$INSTALLED"
-          echo "ANDROID_COMPILE_SDK=$INSTALLED" >> "$GITHUB_ENV"
+          sdkmanager --install "platform-tools" "platforms;android-37" || true
 
-      - name: Pin compileSdk/targetSdk to the installed platform
+      - name: Pin compileSdk/targetSdk to 37 (what androidx.core 1.19.1 requires)
         run: |
-          sed -i "s/compileSdkVersion = .*/compileSdkVersion = ${ANDROID_COMPILE_SDK}/" native/android/variables.gradle
-          sed -i "s/targetSdkVersion = .*/targetSdkVersion = ${ANDROID_COMPILE_SDK}/" native/android/variables.gradle
+          sed -i "s/compileSdkVersion = .*/compileSdkVersion = 37/" native/android/variables.gradle
+          sed -i "s/targetSdkVersion = .*/targetSdkVersion = 37/" native/android/variables.gradle
           cat native/android/variables.gradle
 
       - uses: actions/setup-node@v4
