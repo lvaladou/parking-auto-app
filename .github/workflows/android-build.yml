@@ -22,15 +22,20 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # GitHub's ubuntu-latest runners already ship a working Android SDK
-      # (cmdline-tools + ANDROID_HOME preset) — no action needed to install
-      # one. android-actions/setup-android@v3 was tried here first, but its
-      # own install script unconditionally requests the long-removed legacy
+      # GitHub's ubuntu-latest runners already ship a working Android SDK on
+      # disk at this fixed path (cmdline-tools included) — no action needed
+      # to install one, and $ANDROID_HOME isn't actually set by default
+      # despite that (confirmed: the directory exists, the env var doesn't).
+      # android-actions/setup-android@v3 was tried here first, but its own
+      # install script unconditionally requests the long-removed legacy
       # "tools" package and hard-fails ("Failed to find package 'tools'"),
       # even though everything we actually need is already on the image.
       - name: Accept SDK licenses and install the platform we target
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 2 -name sdkmanager | sort -V | tail -1)
+          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
+          SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools -maxdepth 2 -name sdkmanager | sort -V | tail -1)
+          echo "Using sdkmanager at: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-37"
 
