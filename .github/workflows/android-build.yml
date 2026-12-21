@@ -40,10 +40,25 @@ jobs:
           echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
 
-      - name: Accept SDK licenses and install the platform we target
+      # The Capacitor template's variables.gradle pins compileSdk/targetSdk
+      # to 37, which doesn't actually exist in Google's real SDK repository
+      # (confirmed: "Failed to find package 'platforms;android-37'") — that
+      # placeholder outpaced what's genuinely released. Discover whatever
+      # the latest real platform is instead of hardcoding a guess, and pin
+      # the Gradle project to that.
+      - name: Accept SDK licenses and install the latest available platform
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-37"
+          LATEST_PLATFORM=$(sdkmanager --list 2>/dev/null | grep -oE 'platforms;android-[0-9]+' | sed 's/platforms;android-//' | sort -n -u | tail -1)
+          echo "Latest available platform: android-$LATEST_PLATFORM"
+          sdkmanager --install "platform-tools" "platforms;android-$LATEST_PLATFORM"
+          echo "ANDROID_COMPILE_SDK=$LATEST_PLATFORM" >> "$GITHUB_ENV"
+
+      - name: Pin compileSdk/targetSdk to the installed platform
+        run: |
+          sed -i "s/compileSdkVersion = .*/compileSdkVersion = ${ANDROID_COMPILE_SDK}/" native/android/variables.gradle
+          sed -i "s/targetSdkVersion = .*/targetSdkVersion = ${ANDROID_COMPILE_SDK}/" native/android/variables.gradle
+          cat native/android/variables.gradle
 
       - uses: actions/setup-node@v4
         with:
