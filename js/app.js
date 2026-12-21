@@ -16,6 +16,13 @@ let watchId = null;
 let timerInterval = null;
 let engine = null;
 
+// True inside the Capacitor native wrapper (native/), false in the plain PWA.
+// Both share this exact file — only the location-source and notification
+// backend differ; js/engine.js never needs to know which one is running.
+function isNative() {
+  return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+
 document.addEventListener("DOMContentLoaded", init);
 
 async function init() {
@@ -38,14 +45,17 @@ async function init() {
     onEvent: handleEngineEvent,
   });
 
-  if ("serviceWorker" in navigator) {
+  if (!isNative() && "serviceWorker" in navigator) {
     navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW registration failed", e));
   }
 
   updateNotifPermUI();
   if (els.requestNotifBtn) {
     els.requestNotifBtn.addEventListener("click", async () => {
-      if ("Notification" in window) {
+      if (isNative()) {
+        await window.Capacitor.Plugins.LocalNotifications.requestPermissions();
+        updateNotifPermUI();
+      } else if ("Notification" in window) {
         await Notification.requestPermission();
         updateNotifPermUI();
       }
@@ -92,6 +102,10 @@ function wireNav() {
 
 // ---------- Geolocation ----------
 function startGeolocationWatch() {
+  if (isNative()) {
+    startNativeLocationWatch();
+    return;
+  }
   if (!("geolocation" in navigator)) {
     els.permissionsCard.classList.remove("hidden");
     els.permissionsCard.querySelector("p").textContent =
@@ -111,9 +125,45 @@ function startGeolocationWatch() {
   });
 }
 
+/** Native build only: uses the custom ParkingBgGeo plugin (foreground
+ * service + FusedLocationProvider — see native/android/app/src/main/java/
+ * com/lvaladou/parkingauto/LocationForegroundService.kt) instead of
+ * navigator.geolocation, which Android throttles/suspends once the screen
+ * locks or the app backgrounds — the actual root cause of the missed
+ * departure/arrival alerts on the PWA. */
+async function startNativeLocationWatch() {
+  const ParkingBgGeo = window.Capacitor.Plugins.ParkingBgGeo;
+  const perms = await ParkingBgGeo.requestPermissions();
+  if (perms.location !== "granted") {
+    els.permissionsCard.classList.remove("hidden");
+    els.permissionsCard.querySelector("p").textContent =
+      "Autorisez la localisation, puis « Toujours autoriser » dans les réglages Android, pour activer le suivi automatique.";
+    els.requestPermBtn.onclick = async () => {
+      const p = await ParkingBgGeo.requestPermissions();
+      if (p.location === "granted") els.permissionsCard.classList.add("hidden");
+    };
+    return;
+  }
+  els.permissionsCard.classList.add("hidden");
+  ParkingBgGeo.addListener("location", (data) => {
+    const position = [data.latitude, data.longitude];
+    const speedMps = typeof data.speedMps === "number" && data.speedMps >= 0 ? data.speedMps : null;
+    lastAccuracy = typeof data.accuracy === "number" ? data.accuracy : null;
+    engine.feedPosition(position, Date.now(), speedMps);
+  });
+  await ParkingBgGeo.start();
+}
+
 /** Shows the right notification-permission card (or none), and re-checks on tab focus
  * in case the user changed the browser/OS setting while the app was in the background. */
-function updateNotifPermUI() {
+async function updateNotifPermUI() {
+  if (isNative()) {
+    const perm = await window.Capacitor.Plugins.LocalNotifications.checkPermissions();
+    const enabled = Store.getSettings().notificationsEnabled;
+    els.notifPermCard?.classList.toggle("hidden", perm.display !== "prompt" || !enabled);
+    els.notifDeniedCard?.classList.toggle("hidden", perm.display !== "denied" || !enabled);
+    return;
+  }
   if (!("Notification" in window)) {
     els.notifPermCard?.classList.add("hidden");
     els.notifDeniedCard?.classList.add("hidden");
@@ -269,6 +319,8 @@ function showIdleUI() {
  * didn't appear on a device we can't otherwise inspect.
  */
 async function attemptNotification(title, body) {
+  if (isNative()) return attemptNativeNotification(title, body);
+
   const trail = [];
   const log = (msg) => trail.push(msg);
 
@@ -308,6 +360,34 @@ async function attemptNotification(title, body) {
     log("new Notification() : aucune erreur levée.");
   } catch (e) {
     log(`new Notification() a échoué : ${e.name} — ${e.message}`);
+  }
+  return trail;
+}
+
+/** Native build only: @capacitor/local-notifications fires reliably here
+ * because our own foreground service keeps the app process alive — none of
+ * the Android Chrome quirks (Illegal constructor, per-site channel, "Possible
+ * spam" grouping) that plagued the PWA apply to a native app's own notifs. */
+async function attemptNativeNotification(title, body) {
+  const trail = [];
+  try {
+    const { LocalNotifications } = window.Capacitor.Plugins;
+    let perm = await LocalNotifications.checkPermissions();
+    trail.push(`LocalNotifications.checkPermissions() : ${perm.display}`);
+    if (perm.display !== "granted") {
+      perm = await LocalNotifications.requestPermissions();
+      trail.push(`requestPermissions() -> ${perm.display}`);
+    }
+    if (perm.display !== "granted") {
+      trail.push("ARRÊT — permission non accordée.");
+      return trail;
+    }
+    await LocalNotifications.schedule({
+      notifications: [{ id: Date.now() % 2147483647, title, body }],
+    });
+    trail.push("LocalNotifications.schedule() : aucune erreur levée.");
+  } catch (e) {
+    trail.push(`LocalNotifications a échoué : ${e.message || e}`);
   }
   return trail;
 }

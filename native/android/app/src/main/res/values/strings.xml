@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Parking Auto</string>
+    <string name="title_activity_main">Parking Auto</string>
+    <string name="package_name">com.lvaladou.parkingauto</string>
+    <string name="custom_url_scheme">com.lvaladou.parkingauto</string>
+</resources>

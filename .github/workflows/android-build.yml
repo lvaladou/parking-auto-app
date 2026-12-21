@@ -1,0 +1,49 @@
+name: Build Android debug APK
+
+# Compiles the native/ Capacitor project into a sideloadable debug APK.
+# This runs on GitHub's own runners (full internet + Android SDK) because the
+# development sandbox used to write this code has neither: no Android SDK
+# installed, and network policy blocks downloading one (dl.google.com is not
+# reachable from there). This workflow is the only place the APK actually
+# gets built — download it from this run's "Artifacts" section once green.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install native/ dependencies
+        working-directory: native
+        run: npm ci
+
+      - name: Sync web assets + Capacitor plugins into the Android project
+        working-directory: native
+        run: npm run cap:sync
+
+      - name: Build debug APK
+        working-directory: native/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parking-auto-debug-apk
+          path: native/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

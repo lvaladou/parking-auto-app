@@ -1,0 +1,18 @@
+{
+  "name": "parking-auto-native",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Capacitor native shell for Parking Auto (Android) — reuses the web app's index.html/js as-is, adds a custom foreground-service location plugin for reliable background GPS tracking (screen locked), which a PWA cannot do.",
+  "scripts": {
+    "sync-web": "node sync-web.js",
+    "cap:sync": "npm run sync-web && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/local-notifications": "^9.0.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

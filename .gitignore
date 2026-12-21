@@ -1,0 +1,5 @@
+# Native (Capacitor) build tooling — see native/android/.gitignore for the
+# Android project's own generated-file exclusions (Gradle build/, generated
+# capacitor-cordova-android-plugins/, copied assets/public, etc).
+native/node_modules/
+native/www/

@@ -1,0 +1,8 @@
+{
+  "appId": "com.lvaladou.parkingauto",
+  "appName": "Parking Auto",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
