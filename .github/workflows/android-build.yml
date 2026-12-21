@@ -22,22 +22,28 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # GitHub's ubuntu-latest runners already ship a working Android SDK on
-      # disk at this fixed path (cmdline-tools included) — no action needed
-      # to install one, and $ANDROID_HOME isn't actually set by default
-      # despite that (confirmed: the directory exists, the env var doesn't).
-      # android-actions/setup-android@v3 was tried here first, but its own
-      # install script unconditionally requests the long-removed legacy
-      # "tools" package and hard-fails ("Failed to find package 'tools'"),
-      # even though everything we actually need is already on the image.
+      # Two prior attempts assumed a preinstalled SDK (android-actions/
+      # setup-android@v3, then a hardcoded /usr/local/lib/android/sdk path) —
+      # both wrong on this runner image: neither the SDK nor $ANDROID_HOME
+      # was actually there. Stop guessing at what the image ships and
+      # install the SDK ourselves, from scratch, so this doesn't depend on
+      # runner-image assumptions at all.
+      - name: Install Android command-line tools
+        run: |
+          mkdir -p "$HOME/android-sdk/cmdline-tools"
+          cd "$HOME/android-sdk/cmdline-tools"
+          curl -fsSL -o cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdline-tools.zip
+          mv cmdline-tools latest
+          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
+          echo "$HOME/android-sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
+
       - name: Accept SDK licenses and install the platform we target
         run: |
-          echo "ANDROID_HOME=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> "$GITHUB_ENV"
-          SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools -maxdepth 2 -name sdkmanager | sort -V | tail -1)
-          echo "Using sdkmanager at: $SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-37"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-37"
 
       - uses: actions/setup-node@v4
         with:
