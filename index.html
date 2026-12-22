@@ -20,17 +20,25 @@
   <p id="debugInfo" style="margin:2px 16px 0; font-size:0.72rem; color:#8992A0; font-family:ui-monospace,monospace;">En attente de données GPS…</p>
 
   <main id="view-home" class="view">
+    <section id="monitoringCard" class="card">
+      <p class="muted">Surveillance</p>
+      <p id="monitoringStatus" class="big-number" style="font-size:1.3rem;">Désactivée</p>
+      <button id="toggleMonitoringBtn" class="btn btn-primary">Activer la surveillance</button>
+      <p class="hint">Détecte automatiquement vos départs et arrivées en arrière-plan. Désactivez-la
+        si vous n'avez pas besoin de suivi (vacances, par exemple).</p>
+    </section>
+
     <section id="idlePanel" class="card">
       <p class="muted">Aucun stationnement en cours.</p>
-      <button id="startBtn" class="btn btn-primary btn-big">Je me gare ici</button>
-      <p class="hint">L'app surveille votre position : dès qu'elle détecte que vous avez roulé puis
-        que vous êtes à l'arrêt, elle démarre le suivi automatiquement.</p>
+      <button id="startBtn" class="btn btn-primary btn-big">Je suis garé</button>
+      <p class="hint">La surveillance démarre le suivi automatiquement dès qu'elle détecte que vous
+        avez roulé puis que vous êtes à l'arrêt. Utilisez ce bouton pour le déclencher vous-même.</p>
     </section>
 
     <section id="parkedPanel" class="card hidden">
       <p class="muted">Stationné depuis</p>
       <p id="elapsedTime" class="big-number">00:00</p>
-      <button id="stopBtn" class="btn btn-danger">Terminer maintenant</button>
+      <button id="stopBtn" class="btn btn-danger">Je suis garé</button>
     </section>
 
     <section id="permissionsCard" class="card warn hidden">
@@ -57,7 +65,8 @@
         <input type="number" id="etaMinutesInput" min="0" step="1" placeholder="ex: 12" />
       </label>
       <button id="etaSubmitBtn" class="btn btn-primary">Confirmer</button>
-      <p class="hint">Sans réponse, l'app reste silencieuse jusqu'à votre prochain départ.</p>
+      <p class="hint">Sans réponse, l'app vous redemande chaque minute jusqu'à ce que vous repartiez
+        ou que vous confirmiez avec « Je suis garé ».</p>
     </section>
   </main>
 

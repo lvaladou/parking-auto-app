@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 19 · 2026-12-22";
+const APP_VERSION = "build 20 · 2026-12-22";
 
 const els = {};
 let watchId = null;
@@ -100,13 +100,49 @@ async function init() {
     showParkedUI(current);
   }
 
-  startGeolocationWatch();
+  wireMonitoringToggle();
+  updateMonitoringUI();
+  // Off by default (see DEFAULT_SETTINGS) — a fresh install, or an explicit
+  // "vacances" stop, waits for you to press "Activer la surveillance"
+  // rather than silently starting to track you.
+  if (Store.getSettings().monitoringEnabled) startGeolocationWatch();
+}
+
+// ---------- Surveillance on/off (cas 1 & 2) ----------
+function wireMonitoringToggle() {
+  els.toggleMonitoringBtn.addEventListener("click", toggleMonitoring);
+}
+
+function updateMonitoringUI() {
+  const enabled = Store.getSettings().monitoringEnabled;
+  els.monitoringStatus.textContent = enabled ? "Activée" : "Désactivée";
+  els.toggleMonitoringBtn.textContent = enabled ? "Désactiver la surveillance" : "Activer la surveillance";
+}
+
+async function toggleMonitoring() {
+  const settings = Store.getSettings();
+  const next = !settings.monitoringEnabled;
+  Store.setSettings({ ...settings, monitoringEnabled: next });
+  if (next) {
+    logEvent("Surveillance activée");
+    await startGeolocationWatch();
+  } else {
+    logEvent("Surveillance désactivée");
+    if (isNative()) {
+      await window.Capacitor.Plugins.ParkingBgGeo.stop();
+    } else if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  }
+  updateMonitoringUI();
 }
 
 function cacheEls() {
   [
     "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
     "stopBtn", "permissionsCard", "requestPermBtn",
+    "monitoringStatus", "toggleMonitoringBtn",
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
     "notifDiag", "testNotifBtn",
     "etaPromptCard", "etaMinutesInput", "etaSubmitBtn",
@@ -137,8 +173,7 @@ function wireNav() {
 // ---------- Geolocation ----------
 function startGeolocationWatch() {
   if (isNative()) {
-    startNativeLocationWatch();
-    return;
+    return startNativeLocationWatch();
   }
   if (!("geolocation" in navigator)) {
     els.permissionsCard.classList.remove("hidden");

@@ -128,6 +128,7 @@ class ParkingBgGeoPlugin : Plugin() {
     @PluginMethod
     fun stop(call: PluginCall) {
         context.stopService(Intent(context, LocationForegroundService::class.java))
+        ParkingNativeEngine(context).cancelAlerts()
         call.resolve()
     }
 

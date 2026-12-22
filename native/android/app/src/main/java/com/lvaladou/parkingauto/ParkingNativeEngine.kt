@@ -51,6 +51,13 @@ class ParkingNativeEngine(context: Context) {
         private const val MAX_SESSIONS = 50
         private const val MAX_EVENTS = 200
         private const val EARTH_RADIUS_M = 6371000.0
+        private const val NAG_INTERVAL_MS = 60000L
+        // Fixed per-kind notification IDs: each re-notify() call replaces the
+        // previous one instead of stacking a new entry every minute, while
+        // still re-alerting (sound/vibration/heads-up) each time, since we
+        // never set setOnlyAlertOnce(true).
+        private const val DEPARTURE_NOTIF_ID = 1001
+        private const val ARRIVAL_NOTIF_ID = 1002
 
         private val isoFormat = object : ThreadLocal<SimpleDateFormat>() {
             override fun initialValue(): SimpleDateFormat {
@@ -72,6 +79,8 @@ class ParkingNativeEngine(context: Context) {
                 NotificationManager.IMPORTANCE_HIGH,
             )
             channel.description = "\"As-tu payé ?\" / \"as-tu arrêté ton paiement ?\""
+            channel.enableVibration(true)
+            channel.vibrationPattern = longArrayOf(0, 400, 200, 400)
             notificationManager.createNotificationChannel(channel)
         }
     }
@@ -113,6 +122,13 @@ class ParkingNativeEngine(context: Context) {
     private var dormantUntilTs: Long?
         get() = getLongOrNull("dormantUntilTs")
         set(v) = putLongOrNull("dormantUntilTs", v)
+
+    /** Last time the "awaiting" phase re-notified — cas 4 (arrivée) repeats
+     * every NAG_INTERVAL_MS until you drive off (cas 1) or tap "Je suis
+     * garé" (endManualSession), unlike cas 3 (départ), which is one-shot. */
+    private var lastNagTs: Long?
+        get() = getLongOrNull("lastNagTs")
+        set(v) = putLongOrNull("lastNagTs", v)
 
     // ---------- Last GPS fix (fallback speed calc + session start position) ----------
     private fun hasFix(): Boolean = prefs.contains("fixLat")
@@ -182,7 +198,7 @@ class ParkingNativeEngine(context: Context) {
                 if (belowDurationMs >= confirmMs) {
                     val current = currentSession()
                     if (current != null) endSession(current, "auto-drive", now)
-                    notify(now, "🚗 Oh oh…", "As-tu arrêté ton paiement ?")
+                    notify(DEPARTURE_NOTIF_ID, "🚗 Oh oh…", "As-tu arrêté ton paiement ?")
                     val mins = Math.round(belowDurationMs / 60000.0)
                     logEvent(now, "Départ détecté (arrêté depuis $mins min) — notification \"as-tu arrêté ton paiement ?\"")
                 }
@@ -192,6 +208,7 @@ class ParkingNativeEngine(context: Context) {
             // Any resumption of real speed cancels the arrival cycle entirely.
             cas2Phase = "none"
             dormantUntilTs = null
+            lastNagTs = null
         } else {
             if (belowSinceTs == null) belowSinceTs = now
             checkCas2(now, confirmMs)
@@ -209,14 +226,23 @@ class ParkingNativeEngine(context: Context) {
             val lastAbove = lastAboveTs
             if (lastAbove != null && now - lastAbove >= confirmMs) {
                 cas2Phase = "awaiting"
+                lastNagTs = now
                 if (currentSession() == null) startSession("motion-auto", now)
-                notify(now, "🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?")
+                notify(ARRIVAL_NOTIF_ID, "🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?")
                 logEvent(now, "Arrêt prolongé détecté — notification \"as-tu payé ton stationnement ?\"")
             }
             return
         }
-        // cas2Phase == "awaiting": already notified once — stay silent until
-        // cas 1 resets the cycle (driving off) or provideEta() goes dormant.
+        // cas2Phase == "awaiting": already notified at least once — repeat
+        // every NAG_INTERVAL_MS until cas 1 resets the cycle (driving off)
+        // or the user taps "Je suis garé" (endManualSession, which resets
+        // cas2Phase itself) or provideEta() goes dormant.
+        val last = lastNagTs
+        if (last == null || now - last >= NAG_INTERVAL_MS) {
+            lastNagTs = now
+            notify(ARRIVAL_NOTIF_ID, "🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?")
+            logEvent(now, "Rappel — notification \"as-tu payé ton stationnement ?\"")
+        }
     }
 
     /** Mirrors js/engine.js's provideEta(): goes dormant for
@@ -269,6 +295,7 @@ class ParkingNativeEngine(context: Context) {
         cas2Phase = "none"
         dormantUntilTs = null
         lastAboveTs = null
+        lastNagTs = null
         addSessionRecord(record)
         val mins = Math.round(durationMs / 60000.0)
         logEvent(now, "Session terminée ($mins min, ${if (reason == "auto-drive") "redémarrage auto" else "manuel"})")
@@ -328,13 +355,20 @@ class ParkingNativeEngine(context: Context) {
         }
     }
 
-    private fun notify(now: Long, title: String, body: String) {
+    /** Dismisses any pending alert — called when surveillance is turned off,
+     * so a stale "as-tu payé ?" doesn't linger in the shade during vacation. */
+    fun cancelAlerts() {
+        notificationManager.cancel(DEPARTURE_NOTIF_ID)
+        notificationManager.cancel(ARRIVAL_NOTIF_ID)
+    }
+
+    private fun notify(id: Int, title: String, body: String) {
         val builder = NotificationCompat.Builder(appContext, ALERT_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-        notificationManager.notify((now % Int.MAX_VALUE).toInt(), builder.build())
+        notificationManager.notify(id, builder.build())
     }
 }
