@@ -107,13 +107,21 @@ class ParkingBgGeoPlugin : Plugin() {
             call.reject("Location permission not granted")
             return
         }
-        val intent = Intent(context, LocationForegroundService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent)
-        } else {
-            context.startService(intent)
+        try {
+            val intent = Intent(context, LocationForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            call.resolve()
+        } catch (e: Exception) {
+            // Surface this to JS instead of failing silently — e.g. Android
+            // can refuse startForegroundService() in some background-start
+            // edge cases, which would otherwise look identical to the service
+            // simply never having been asked to start.
+            call.reject("startForegroundService failed: ${e.message}", e)
         }
-        call.resolve()
     }
 
     @PluginMethod

@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 15 · 2026-12-21";
+const APP_VERSION = "build 16 · 2026-12-22";
 
 const els = {};
 let watchId = null;
@@ -151,7 +151,13 @@ async function startNativeLocationWatch() {
     lastAccuracy = typeof data.accuracy === "number" ? data.accuracy : null;
     engine.feedPosition(position, Date.now(), speedMps);
   });
-  await ParkingBgGeo.start();
+  try {
+    await ParkingBgGeo.start();
+  } catch (e) {
+    // Without this, a failed service start is completely silent — no
+    // persistent tracking notification, no GPS fixes, no error anywhere.
+    if (els.debugInfo) els.debugInfo.textContent = `Échec du démarrage du suivi GPS : ${e.message || e}`;
+  }
 }
 
 /** Shows the right notification-permission card (or none), and re-checks on tab focus
