@@ -33,6 +33,7 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 16px;
+  padding-top: calc(16px + env(safe-area-inset-top));
   background: var(--primary);
   color: white;
   position: sticky;
