@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 17 · 2026-12-22";
+const APP_VERSION = "build 18 · 2026-12-22";
 
 const els = {};
 let watchId = null;
@@ -21,6 +21,28 @@ let engine = null;
 // backend differ; js/engine.js never needs to know which one is running.
 function isNative() {
   return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+}
+
+// ---------- Event log (see "Journal" in the Historique tab) ----------
+function logEvent(message) {
+  Store.addLogEntry(message);
+  if (els.logList && !document.getElementById("view-history").classList.contains("hidden")) renderLog();
+}
+
+function renderLog() {
+  const log = Store.getLog();
+  if (log.length === 0) {
+    els.logList.innerHTML = '<p class="hint">Rien pour le moment.</p>';
+    return;
+  }
+  els.logList.innerHTML = log
+    .slice()
+    .reverse()
+    .map((e) => {
+      const time = new Date(e.ts).toLocaleTimeString("fr-FR");
+      return `<div class="list-item"><div class="meta">${time}</div><div>${e.message}</div></div>`;
+    })
+    .join("");
 }
 
 document.addEventListener("DOMContentLoaded", init);
@@ -35,6 +57,11 @@ async function init() {
   els.appVersion.textContent = APP_VERSION;
   loadSettingsIntoForm();
   renderHistory();
+  logEvent(`App démarrée (${APP_VERSION}, ${isNative() ? "native" : "PWA"})`);
+  els.clearLogBtn.addEventListener("click", () => {
+    Store.clearLog();
+    renderLog();
+  });
 
   engine = new ParkingEngine({
     getSettings: Store.getSettings,
@@ -81,6 +108,7 @@ function cacheEls() {
     "notifDiag", "testNotifBtn",
     "etaPromptCard", "etaMinutesInput", "etaSubmitBtn",
     "historyList", "historyTotal",
+    "logList", "clearLogBtn",
     "setSpeedThreshold", "setSpeedThresholdVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
     "setNotif", "exportBtn", "resetBtn",
@@ -95,7 +123,10 @@ function wireNav() {
       tab.classList.add("active");
       document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
       document.getElementById(`view-${tab.dataset.view}`).classList.remove("hidden");
-      if (tab.dataset.view === "history") renderHistory();
+      if (tab.dataset.view === "history") {
+        renderHistory();
+        renderLog();
+      }
     });
   });
 }
@@ -134,6 +165,7 @@ function startGeolocationWatch() {
 async function startNativeLocationWatch() {
   const ParkingBgGeo = window.Capacitor.Plugins.ParkingBgGeo;
   const perms = await ParkingBgGeo.requestPermissions();
+  logEvent(`Permissions natives : position=${perms.location}, position en arrière-plan=${perms.backgroundLocation}, notifications=${perms.notifications}`);
   if (perms.location !== "granted") {
     els.permissionsCard.classList.remove("hidden");
     els.permissionsCard.querySelector("p").textContent =
@@ -153,10 +185,13 @@ async function startNativeLocationWatch() {
   });
   try {
     await ParkingBgGeo.start();
+    logEvent("Service de suivi GPS démarré.");
   } catch (e) {
     // Without this, a failed service start is completely silent — no
     // persistent tracking notification, no GPS fixes, no error anywhere.
-    if (els.debugInfo) els.debugInfo.textContent = `Échec du démarrage du suivi GPS : ${e.message || e}`;
+    const msg = `Échec du démarrage du suivi GPS : ${e.message || e}`;
+    if (els.debugInfo) els.debugInfo.textContent = msg;
+    logEvent(msg);
   }
 }
 
@@ -203,11 +238,13 @@ function handleEngineEvent(event) {
     case "sessionStarted":
       // No notify() here — it always fires alongside the first
       // "stoppedTooLong" event, which handles the notification itself.
+      logEvent(`Session démarrée (${event.trigger === "motion-auto" ? "détection auto" : "manuel"})`);
       showParkedUI(event.session);
       break;
     case "sessionEnded":
       // Likewise, "leftParking" (which always accompanies this when a
       // session was active) handles the notification — avoids firing twice.
+      logEvent(`Session terminée (${Math.round(event.record.durationMs / 60000)} min, ${event.reason === "auto-drive" ? "redémarrage auto" : "manuel"})`);
       Store.addSession(event.record);
       showIdleUI();
       renderHistory();
@@ -215,6 +252,7 @@ function handleEngineEvent(event) {
     case "leftParking":
       // Cas 1 — départ : fires once, right at the instant speed crosses
       // back above the threshold after a confirmed stop.
+      logEvent(`Départ détecté (arrêté depuis ${Math.round(event.belowDurationMs / 60000)} min) — notification "as-tu arrêté ton paiement ?"`);
       els.etaPromptCard.classList.add("hidden");
       notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
@@ -227,8 +265,9 @@ function handleEngineEvent(event) {
       break;
     case "stoppedTooLong":
       // Cas 2 — arrivée : fires once the threshold hasn't been reached for
-      // the confirm window, then every 30s (while the app is active) until
-      // resolved — by driving off, or by answering the ETA prompt below.
+      // the confirm window, then stays silent until the next departure or
+      // an ETA answer.
+      logEvent('Arrêt prolongé détecté — notification "as-tu payé ton stationnement ?"');
       els.etaPromptCard.classList.remove("hidden");
       notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;

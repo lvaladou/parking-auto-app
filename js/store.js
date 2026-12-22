@@ -6,7 +6,10 @@ const STORAGE_KEYS = {
   currentSession: "parking.currentSession.v4",
   settings: "parking.settings.v5",
   motionState: "parking.motionState.v3",
+  eventLog: "parking.eventLog.v1",
 };
+
+const EVENT_LOG_MAX_ENTRIES = 300;
 
 const DEFAULT_SETTINGS = {
   notificationsEnabled: true,
@@ -53,6 +56,22 @@ const Store = {
   },
   setMotionState(state) {
     localStorage.setItem(STORAGE_KEYS.motionState, JSON.stringify(state));
+  },
+
+  /** A rolling log of what the app actually did — lets you (or whoever's
+   * debugging) see what happened on a real drive after the fact, without
+   * needing adb/logcat access to the phone. */
+  getLog() {
+    return JSON.parse(localStorage.getItem(STORAGE_KEYS.eventLog) || "[]");
+  },
+  addLogEntry(message) {
+    const log = Store.getLog();
+    log.push({ ts: new Date().toISOString(), message });
+    while (log.length > EVENT_LOG_MAX_ENTRIES) log.shift();
+    localStorage.setItem(STORAGE_KEYS.eventLog, JSON.stringify(log));
+  },
+  clearLog() {
+    localStorage.removeItem(STORAGE_KEYS.eventLog);
   },
 
   exportAll() {
