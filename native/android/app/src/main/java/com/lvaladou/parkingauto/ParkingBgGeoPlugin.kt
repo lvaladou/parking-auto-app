@@ -32,13 +32,14 @@ import com.getcapacitor.annotation.PermissionCallback
 class ParkingBgGeoPlugin : Plugin() {
 
     override fun load() {
-        LocationForegroundService.listener = { lat, lon, speedMps, accuracyM, timeMs ->
+        LocationForegroundService.listener = { lat, lon, speedMps, accuracyM, timeMs, status ->
             val data = JSObject()
             data.put("latitude", lat)
             data.put("longitude", lon)
             data.put("speedMps", speedMps.toDouble())
             data.put("accuracy", accuracyM.toDouble())
             data.put("time", timeMs)
+            data.put("status", JSObject(status.toString()))
             notifyListeners("location", data)
         }
     }
@@ -127,6 +128,49 @@ class ParkingBgGeoPlugin : Plugin() {
     @PluginMethod
     fun stop(call: PluginCall) {
         context.stopService(Intent(context, LocationForegroundService::class.java))
+        call.resolve()
+    }
+
+    // ---------- ParkingNativeEngine bridge ----------
+    // The decision logic (départ/arrivée) runs in ParkingNativeEngine, inside
+    // LocationForegroundService, independent of this plugin's own lifecycle —
+    // these methods just read/write its SharedPreferences-backed state, so
+    // they work whether or not the service happens to be running right now.
+
+    @PluginMethod
+    fun updateSettings(call: PluginCall) {
+        val threshold = call.getDouble("speedThresholdKmh") ?: 25.0
+        val confirmMinutes = call.getInt("confirmMinutes") ?: 2
+        ParkingNativeEngine(context).updateSettings(threshold, confirmMinutes)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun drainEvents(call: PluginCall) {
+        val result = ParkingNativeEngine(context).drain()
+        call.resolve(JSObject(result.toString()))
+    }
+
+    @PluginMethod
+    fun startManualSession(call: PluginCall) {
+        val session = ParkingNativeEngine(context).startManualSession(System.currentTimeMillis())
+        val result = JSObject()
+        if (session != null) result.put("session", JSObject(session.toString()))
+        call.resolve(result)
+    }
+
+    @PluginMethod
+    fun endManualSession(call: PluginCall) {
+        val record = ParkingNativeEngine(context).endManualSession(System.currentTimeMillis())
+        val result = JSObject()
+        if (record != null) result.put("record", JSObject(record.toString()))
+        call.resolve(result)
+    }
+
+    @PluginMethod
+    fun provideEta(call: PluginCall) {
+        val minutes = call.getInt("minutes") ?: 0
+        ParkingNativeEngine(context).provideEta(minutes, System.currentTimeMillis())
         call.resolve()
     }
 }

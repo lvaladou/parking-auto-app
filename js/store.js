@@ -64,9 +64,9 @@ const Store = {
   getLog() {
     return JSON.parse(localStorage.getItem(STORAGE_KEYS.eventLog) || "[]");
   },
-  addLogEntry(message) {
+  addLogEntry(message, ts) {
     const log = Store.getLog();
-    log.push({ ts: new Date().toISOString(), message });
+    log.push({ ts: ts || new Date().toISOString(), message });
     while (log.length > EVENT_LOG_MAX_ENTRIES) log.shift();
     localStorage.setItem(STORAGE_KEYS.eventLog, JSON.stringify(log));
   },

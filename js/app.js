@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 18 · 2026-12-22";
+const APP_VERSION = "build 19 · 2026-12-22";
 
 const els = {};
 let watchId = null;
@@ -24,8 +24,8 @@ function isNative() {
 }
 
 // ---------- Event log (see "Journal" in the Historique tab) ----------
-function logEvent(message) {
-  Store.addLogEntry(message);
+function logEvent(message, ts) {
+  Store.addLogEntry(message, ts);
   if (els.logList && !document.getElementById("view-history").classList.contains("hidden")) renderLog();
 }
 
@@ -89,7 +89,10 @@ async function init() {
     });
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") updateNotifPermUI();
+    if (document.visibilityState === "visible") {
+      updateNotifPermUI();
+      syncNativeEvents();
+    }
   });
 
   const current = Store.getCurrentSession();
@@ -177,15 +180,18 @@ async function startNativeLocationWatch() {
     return;
   }
   els.permissionsCard.classList.add("hidden");
+  // Decisions (départ/arrivée) are made natively now — see ParkingNativeEngine.kt
+  // — so the page only displays whatever the native side already decided.
+  // This listener is purely cosmetic (the live debug line).
   ParkingBgGeo.addListener("location", (data) => {
-    const position = [data.latitude, data.longitude];
-    const speedMps = typeof data.speedMps === "number" && data.speedMps >= 0 ? data.speedMps : null;
     lastAccuracy = typeof data.accuracy === "number" ? data.accuracy : null;
-    engine.feedPosition(position, Date.now(), speedMps);
+    if (data.status) updateDebugInfo(data.status);
   });
   try {
     await ParkingBgGeo.start();
     logEvent("Service de suivi GPS démarré.");
+    await ParkingBgGeo.updateSettings(Store.getSettings());
+    await syncNativeEvents();
   } catch (e) {
     // Without this, a failed service start is completely silent — no
     // persistent tracking notification, no GPS fixes, no error anywhere.
@@ -193,6 +199,25 @@ async function startNativeLocationWatch() {
     if (els.debugInfo) els.debugInfo.textContent = msg;
     logEvent(msg);
   }
+}
+
+/** The actual detection logic runs inside LocationForegroundService (Kotlin)
+ * now, independent of whether this page is open — see ParkingNativeEngine.kt.
+ * This pulls in whatever it recorded (sessions, log lines, current session)
+ * since the last time the app was open, so the UI/Historique/Journal catch
+ * up instead of looking like nothing happened while you were away. */
+async function syncNativeEvents() {
+  if (!isNative()) return;
+  const { ParkingBgGeo } = window.Capacitor.Plugins;
+  const result = await ParkingBgGeo.drainEvents();
+  (result.events || []).forEach((e) => logEvent(e.message, e.ts));
+  (result.sessions || []).forEach((s) => {
+    Store.addSession(s);
+  });
+  if (result.sessions && result.sessions.length > 0) renderHistory();
+  Store.setCurrentSession(result.currentSession || null);
+  if (result.currentSession) showParkedUI(result.currentSession);
+  else showIdleUI();
 }
 
 /** Shows the right notification-permission card (or none), and re-checks on tab focus
@@ -308,19 +333,48 @@ function updateDebugInfo(event) {
 }
 
 // ---------- Session lifecycle (UI-triggered) ----------
+// Native: delegates to ParkingNativeEngine (the Kotlin service owns session
+// state there) instead of the local JS engine instance, which the native
+// build no longer feeds live positions to — see startNativeLocationWatch.
 function wireHomeActions() {
-  els.startBtn.addEventListener("click", () => engine.startSession("manual"));
-  els.stopBtn.addEventListener("click", () => {
+  els.startBtn.addEventListener("click", async () => {
+    if (isNative()) {
+      const { session } = await window.Capacitor.Plugins.ParkingBgGeo.startManualSession();
+      if (session) {
+        Store.setCurrentSession(session);
+        showParkedUI(session);
+        logEvent("Session démarrée (manuel)");
+      }
+      return;
+    }
+    engine.startSession("manual");
+  });
+  els.stopBtn.addEventListener("click", async () => {
+    if (isNative()) {
+      const { record } = await window.Capacitor.Plugins.ParkingBgGeo.endManualSession();
+      if (record) {
+        Store.addSession(record);
+        Store.setCurrentSession(null);
+        showIdleUI();
+        renderHistory();
+        logEvent(`Session terminée (${Math.round(record.durationMs / 60000)} min, manuel)`);
+      }
+      return;
+    }
     const current = Store.getCurrentSession();
     if (current) engine.endSession(current, "manual");
   });
 }
 
 function wireEtaPrompt() {
-  els.etaSubmitBtn.addEventListener("click", () => {
+  els.etaSubmitBtn.addEventListener("click", async () => {
     const minutes = Number(els.etaMinutesInput.value);
     if (!Number.isFinite(minutes) || minutes < 0) return;
-    engine.provideEta(minutes);
+    if (isNative()) {
+      await window.Capacitor.Plugins.ParkingBgGeo.provideEta({ minutes });
+    } else {
+      engine.provideEta(minutes);
+    }
     els.etaPromptCard.classList.add("hidden");
     els.etaMinutesInput.value = "";
   });
@@ -523,4 +577,5 @@ function saveSettingsFromForm() {
   els.setSpeedThresholdVal.textContent = `${settings.speedThresholdKmh} km/h`;
   els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
   updateNotifPermUI();
+  if (isNative()) window.Capacitor.Plugins.ParkingBgGeo.updateSettings(settings);
 }

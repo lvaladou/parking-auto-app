@@ -15,6 +15,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import org.json.JSONObject
 
 /**
  * Keeps requesting GPS fixes while the app is backgrounded or the screen is
@@ -22,26 +23,41 @@ import com.google.android.gms.location.Priority
  * Waze itself relies on: a foreground service with an ongoing notification
  * is what Android grants unrestricted location access to; without it,
  * Android throttles or fully suspends a backgrounded app's location updates.
+ *
+ * Every fix also feeds ParkingNativeEngine directly, here in the service —
+ * not just forwarded to JS — because Android can stop or destroy
+ * MainActivity's WebView (and with it, js/engine.js) to reclaim memory while
+ * this service keeps running, which was silently breaking detection for as
+ * long as that lasted. The engine decides and notifies on its own; the JS
+ * side is only kept updated for the live debug display and to resync its
+ * own history/journal once it's actually open again (see
+ * ParkingBgGeoPlugin.drainEvents / js/app.js:syncNativeEvents).
  */
 class LocationForegroundService : Service() {
     private lateinit var fusedClient: FusedLocationProviderClient
     private lateinit var callback: LocationCallback
+    private lateinit var engine: ParkingNativeEngine
 
     companion object {
         const val CHANNEL_ID = "parking_auto_tracking"
         const val NOTIFICATION_ID = 1001
 
-        /** Set by ParkingBgGeoPlugin; forwards each fix back to the JS layer. */
-        var listener: ((lat: Double, lon: Double, speedMps: Float, accuracyM: Float, timeMs: Long) -> Unit)? = null
+        /** Set by ParkingBgGeoPlugin; forwards each fix (plus the engine's
+         * current status, for display) back to the JS layer. */
+        var listener: ((lat: Double, lon: Double, speedMps: Float, accuracyM: Float, timeMs: Long, status: JSONObject) -> Unit)? = null
     }
 
     override fun onCreate() {
         super.onCreate()
+        engine = ParkingNativeEngine(applicationContext)
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 val loc = result.lastLocation ?: return
-                listener?.invoke(loc.latitude, loc.longitude, loc.speed, loc.accuracy, loc.time)
+                val deviceSpeed = if (loc.hasSpeed()) loc.speed else null
+                val speedKmh = engine.onFix(loc.latitude, loc.longitude, deviceSpeed, loc.time)
+                val status = engine.statusSnapshot(speedKmh, loc.time)
+                listener?.invoke(loc.latitude, loc.longitude, loc.speed, loc.accuracy, loc.time, status)
             }
         }
     }
