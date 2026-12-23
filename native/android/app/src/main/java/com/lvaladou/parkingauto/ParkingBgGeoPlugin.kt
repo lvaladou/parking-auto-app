@@ -142,7 +142,8 @@ class ParkingBgGeoPlugin : Plugin() {
     fun updateSettings(call: PluginCall) {
         val threshold = call.getDouble("speedThresholdKmh") ?: 25.0
         val confirmMinutes = call.getInt("confirmMinutes") ?: 2
-        ParkingNativeEngine(context).updateSettings(threshold, confirmMinutes)
+        val nagIntervalSeconds = call.getInt("nagIntervalSeconds") ?: 60
+        ParkingNativeEngine(context).updateSettings(threshold, confirmMinutes, nagIntervalSeconds)
         call.resolve()
     }
 

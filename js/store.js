@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS = {
   watchAccuracy: "high", // "high" | "balanced"
   speedThresholdKmh: 25, // single threshold used both ways (see js/engine.js for the asymmetric rule)
   confirmMinutes: 2, // minutes below/since the threshold before firing an alert
+  nagIntervalSeconds: 60, // how often cas 4 (arrivée) re-notifies until confirmed
   // Off by default — a fresh install (or an explicit "vacances" stop) must
   // be explicitly re-armed; it then keeps running across ordinary app
   // restarts/reboots without asking again, until turned off or reinstalled.

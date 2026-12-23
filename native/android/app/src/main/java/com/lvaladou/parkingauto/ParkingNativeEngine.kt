@@ -4,6 +4,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import kotlin.math.asin
@@ -47,11 +49,14 @@ class ParkingNativeEngine(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "parking_native_engine"
-        const val ALERT_CHANNEL_ID = "parking_auto_alerts"
+        // _v2: a notification channel's sound/importance is frozen the first
+        // time Android creates it — bumping the ID is the only way to apply
+        // the switch to the alarm stream below on devices that already had
+        // the old (quieter, notification-stream) channel.
+        const val ALERT_CHANNEL_ID = "parking_auto_alerts_v2"
         private const val MAX_SESSIONS = 50
         private const val MAX_EVENTS = 200
         private const val EARTH_RADIUS_M = 6371000.0
-        private const val NAG_INTERVAL_MS = 60000L
         // Fixed per-kind notification IDs: each re-notify() call replaces the
         // previous one instead of stacking a new entry every minute, while
         // still re-alerting (sound/vibration/heads-up) each time, since we
@@ -80,22 +85,36 @@ class ParkingNativeEngine(context: Context) {
             )
             channel.description = "\"As-tu payé ?\" / \"as-tu arrêté ton paiement ?\""
             channel.enableVibration(true)
-            channel.vibrationPattern = longArrayOf(0, 400, 200, 400)
+            channel.vibrationPattern = longArrayOf(0, 400, 200, 400, 200, 400)
+            // Alarm stream, not notification stream: plays through "Alarm
+            // volume" (usually kept up even when the ringer is low/silent)
+            // and reaches you over road noise/car Bluetooth the way an
+            // actual alarm clock would, unlike a regular notification ping.
+            val alarmAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val alarmSound = RingtoneManager.getActualDefaultRingtoneUri(appContext, RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            channel.setSound(alarmSound, alarmAttrs)
             notificationManager.createNotificationChannel(channel)
+            notificationManager.deleteNotificationChannel("parking_auto_alerts") // old, pre-_v2 channel
         }
     }
 
     // ---------- Settings ----------
     @Synchronized
-    fun updateSettings(speedThresholdKmh: Double, confirmMinutes: Int) {
+    fun updateSettings(speedThresholdKmh: Double, confirmMinutes: Int, nagIntervalSeconds: Int) {
         prefs.edit()
             .putFloat("speedThresholdKmh", speedThresholdKmh.toFloat())
             .putInt("confirmMinutes", confirmMinutes)
+            .putInt("nagIntervalSeconds", nagIntervalSeconds)
             .apply()
     }
 
     private fun thresholdKmh() = prefs.getFloat("speedThresholdKmh", 25f).toDouble()
     private fun confirmMinutes() = prefs.getInt("confirmMinutes", 2)
+    private fun nagIntervalMs() = prefs.getInt("nagIntervalSeconds", 60).toLong() * 1000L
 
     // ---------- Persisted motion state (mirrors js/engine.js's MotionState) ----------
     private fun getLongOrNull(key: String): Long? {
@@ -124,7 +143,7 @@ class ParkingNativeEngine(context: Context) {
         set(v) = putLongOrNull("dormantUntilTs", v)
 
     /** Last time the "awaiting" phase re-notified — cas 4 (arrivée) repeats
-     * every NAG_INTERVAL_MS until you drive off (cas 1) or tap "Je suis
+     * every nagIntervalMs() until you drive off (cas 1) or tap "Je suis
      * garé" (endManualSession), unlike cas 3 (départ), which is one-shot. */
     private var lastNagTs: Long?
         get() = getLongOrNull("lastNagTs")
@@ -234,11 +253,11 @@ class ParkingNativeEngine(context: Context) {
             return
         }
         // cas2Phase == "awaiting": already notified at least once — repeat
-        // every NAG_INTERVAL_MS until cas 1 resets the cycle (driving off)
+        // every nagIntervalMs() until cas 1 resets the cycle (driving off)
         // or the user taps "Je suis garé" (endManualSession, which resets
         // cas2Phase itself) or provideEta() goes dormant.
         val last = lastNagTs
-        if (last == null || now - last >= NAG_INTERVAL_MS) {
+        if (last == null || now - last >= nagIntervalMs()) {
             lastNagTs = now
             notify(ARRIVAL_NOTIF_ID, "🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?")
             logEvent(now, "Rappel — notification \"as-tu payé ton stationnement ?\"")

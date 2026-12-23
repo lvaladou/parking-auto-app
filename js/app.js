@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 21 · 2026-12-23";
+const APP_VERSION = "build 22 · 2026-12-23";
 
 const els = {};
 let watchId = null;
@@ -150,6 +150,7 @@ function cacheEls() {
     "logList", "clearLogBtn",
     "setSpeedThreshold", "setSpeedThresholdVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
+    "setNagInterval", "setNagIntervalVal",
     "setNotif", "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
 }
@@ -565,6 +566,7 @@ function renderHistory() {
 function wireSettingsTab() {
   els.setSpeedThreshold.addEventListener("input", saveSettingsFromForm);
   els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
+  els.setNagInterval.addEventListener("input", saveSettingsFromForm);
   els.setNotif.addEventListener("change", saveSettingsFromForm);
 
   els.testNotifBtn.addEventListener("click", async () => {
@@ -598,19 +600,27 @@ function loadSettingsIntoForm() {
   els.setSpeedThresholdVal.textContent = `${s.speedThresholdKmh} km/h`;
   els.setConfirmMinutes.value = s.confirmMinutes;
   els.setConfirmMinutesVal.textContent = `${s.confirmMinutes} min`;
+  els.setNagInterval.value = s.nagIntervalSeconds;
+  els.setNagIntervalVal.textContent = `${s.nagIntervalSeconds} s`;
   els.setNotif.checked = s.notificationsEnabled;
 }
 
 function saveSettingsFromForm() {
+  // Merge onto the existing settings rather than rebuilding from scratch —
+  // otherwise any field this form doesn't know about (e.g. monitoringEnabled)
+  // would silently get dropped back to its default on the next read.
   const settings = {
+    ...Store.getSettings(),
     speedThresholdKmh: Number(els.setSpeedThreshold.value),
     confirmMinutes: Number(els.setConfirmMinutes.value),
+    nagIntervalSeconds: Number(els.setNagInterval.value),
     notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
   };
   Store.setSettings(settings);
   els.setSpeedThresholdVal.textContent = `${settings.speedThresholdKmh} km/h`;
   els.setConfirmMinutesVal.textContent = `${settings.confirmMinutes} min`;
+  els.setNagIntervalVal.textContent = `${settings.nagIntervalSeconds} s`;
   updateNotifPermUI();
   if (isNative()) window.Capacitor.Plugins.ParkingBgGeo.updateSettings(settings);
 }
