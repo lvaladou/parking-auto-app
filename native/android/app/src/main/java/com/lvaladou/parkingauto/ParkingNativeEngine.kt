@@ -362,6 +362,22 @@ class ParkingNativeEngine(context: Context) {
         notificationManager.cancel(ARRIVAL_NOTIF_ID)
     }
 
+    /** Called when surveillance is explicitly turned off — without this, a
+     * multi-day gap before the next activation left belowSinceTs/lastAboveTs
+     * stale, so the first departure/arrival after reactivating could report
+     * a bogus duration (e.g. "stopped for 1241 min") inherited from however
+     * long ago surveillance last ran, instead of starting fresh. Doesn't
+     * touch sessions/events history or the current session, if any. */
+    @Synchronized
+    fun resetMotionState() {
+        belowSinceTs = null
+        lastAboveTs = null
+        cas2Phase = "none"
+        dormantUntilTs = null
+        lastNagTs = null
+        cancelAlerts()
+    }
+
     private fun notify(id: Int, title: String, body: String) {
         val builder = NotificationCompat.Builder(appContext, ALERT_CHANNEL_ID)
             .setContentTitle(title)
