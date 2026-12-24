@@ -149,6 +149,8 @@ form input[type="time"] {
   gap: 8px;
 }
 .list-item .meta { font-size: 0.78rem; color: var(--muted); }
+.list-item.session { border-left: 3px solid var(--primary); }
+.list-item.log .meta { flex-shrink: 0; }
 
 .tabbar {
   position: fixed;

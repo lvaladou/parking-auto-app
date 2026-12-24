@@ -11,7 +11,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 28 · 2026-12-24";
+const APP_VERSION = "build 29 · 2026-12-24";
 
 const els = {};
 let watchId = null;
@@ -25,26 +25,10 @@ function isNative() {
   return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 }
 
-// ---------- Event log (see "Journal" in the Historique tab) ----------
+// ---------- Event log (merged into "Historique" — see renderHistory) ----------
 function logEvent(message, ts) {
   Store.addLogEntry(message, ts);
-  if (els.logList && !document.getElementById("view-history").classList.contains("hidden")) renderLog();
-}
-
-function renderLog() {
-  const log = Store.getLog();
-  if (log.length === 0) {
-    els.logList.innerHTML = '<p class="hint">Rien pour le moment.</p>';
-    return;
-  }
-  els.logList.innerHTML = log
-    .slice()
-    .reverse()
-    .map((e) => {
-      const time = new Date(e.ts).toLocaleTimeString("fr-FR");
-      return `<div class="list-item"><div class="meta">${time}</div><div>${e.message}</div></div>`;
-    })
-    .join("");
+  if (els.historyList && !document.getElementById("view-history").classList.contains("hidden")) renderHistory();
 }
 
 document.addEventListener("DOMContentLoaded", init);
@@ -62,7 +46,7 @@ async function init() {
   logEvent(`App démarrée (${APP_VERSION}, ${isNative() ? "native" : "PWA"})`);
   els.clearLogBtn.addEventListener("click", () => {
     Store.clearLog();
-    renderLog();
+    renderHistory();
   });
 
   engine = new ParkingEngine({
@@ -148,8 +132,7 @@ function cacheEls() {
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
     "notifDiag", "testNotifBtn",
     "etaPromptCard", "etaMinutesInput", "etaSubmitBtn",
-    "historyList", "historyTotal",
-    "logList", "clearLogBtn",
+    "historyList", "historyTotal", "clearLogBtn",
     "setSpeedThreshold", "setSpeedThresholdVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
     "setNagInterval", "setNagIntervalVal",
@@ -164,10 +147,7 @@ function switchToView(viewName) {
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === viewName));
   document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
   document.getElementById(`view-${viewName}`).classList.remove("hidden");
-  if (viewName === "history") {
-    renderHistory();
-    renderLog();
-  }
+  if (viewName === "history") renderHistory();
 }
 
 function wireNav() {
@@ -590,31 +570,45 @@ async function notify(title, body) {
 }
 
 // ---------- History tab ----------
+// Merges completed parking sessions and the raw event log into one
+// chronological feed — easier to reconstruct what actually happened on a
+// trip than cross-referencing two separate lists (sessions sorted by
+// endedAt so they interleave correctly with log entries around them).
 function renderHistory() {
   const sessions = Store.getSessions();
-  els.historyList.innerHTML = "";
-  if (sessions.length === 0) {
-    els.historyList.innerHTML = '<p class="hint">Aucun stationnement terminé pour le moment.</p>';
-    els.historyTotal.textContent = "";
+  const log = Store.getLog();
+  els.historyTotal.textContent = sessions.length > 0 ? `${sessions.length} stationnement(s) enregistré(s)` : "";
+
+  const items = [
+    ...sessions.map((s) => ({ ts: s.endedAt, session: s })),
+    ...log.map((e) => ({ ts: e.ts, message: e.message })),
+  ].sort((a, b) => new Date(b.ts) - new Date(a.ts));
+
+  if (items.length === 0) {
+    els.historyList.innerHTML = '<p class="hint">Rien pour le moment.</p>';
     return;
   }
-  els.historyTotal.textContent = `${sessions.length} stationnement(s) enregistré(s)`;
 
-  sessions.forEach((s) => {
-    const div = document.createElement("div");
-    div.className = "list-item";
-    const date = new Date(s.startedAt).toLocaleString("fr-FR");
-    const mins = Math.round(s.durationMs / 60000);
-    const startLabel = s.startTrigger === "motion-auto" ? "démarrage auto" : "démarrage manuel";
-    const endLabel = s.endReason === "auto-drive" ? "arrêt auto (redémarrage)" : "arrêt manuel";
-    div.innerHTML = `
-      <div>
-        <strong>${mins} min</strong>
-        <div class="meta">${date} · ${startLabel} · ${endLabel}</div>
-      </div>
-    `;
-    els.historyList.appendChild(div);
-  });
+  const fmt = (ts) =>
+    new Date(ts).toLocaleString("fr-FR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+  els.historyList.innerHTML = items
+    .map((item) => {
+      if (item.session) {
+        const s = item.session;
+        const mins = Math.round(s.durationMs / 60000);
+        const startLabel = s.startTrigger === "motion-auto" ? "démarrage auto" : "démarrage manuel";
+        const endLabel = s.endReason === "auto-drive" ? "arrêt auto (redémarrage)" : "arrêt manuel";
+        return `<div class="list-item session">
+          <div>
+            <strong>🅿️ ${mins} min</strong>
+            <div class="meta">${fmt(item.ts)} · ${startLabel} · ${endLabel}</div>
+          </div>
+        </div>`;
+      }
+      return `<div class="list-item log mono"><div class="meta">${fmt(item.ts)}</div><div>${item.message}</div></div>`;
+    })
+    .join("");
 }
 
 // ---------- Settings tab ----------
