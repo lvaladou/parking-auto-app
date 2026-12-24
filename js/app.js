@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 22 · 2026-12-23";
+const APP_VERSION = "build 23 · 2026-12-24";
 
 const els = {};
 let watchId = null;
@@ -242,18 +242,28 @@ async function startNativeLocationWatch() {
  * This pulls in whatever it recorded (sessions, log lines, current session)
  * since the last time the app was open, so the UI/Historique/Journal catch
  * up instead of looking like nothing happened while you were away. */
+let syncingNativeEvents = false;
 async function syncNativeEvents() {
-  if (!isNative()) return;
-  const { ParkingBgGeo } = window.Capacitor.Plugins;
-  const result = await ParkingBgGeo.drainEvents();
-  (result.events || []).forEach((e) => logEvent(e.message, e.ts));
-  (result.sessions || []).forEach((s) => {
-    Store.addSession(s);
-  });
-  if (result.sessions && result.sessions.length > 0) renderHistory();
-  Store.setCurrentSession(result.currentSession || null);
-  if (result.currentSession) showParkedUI(result.currentSession);
-  else showIdleUI();
+  // Guards against two near-simultaneous calls (e.g. the explicit call right
+  // after ParkingBgGeo.start() racing a visibilitychange firing during app
+  // startup) both draining before either one's result was applied, which
+  // would double up sessions/journal entries in the UI.
+  if (!isNative() || syncingNativeEvents) return;
+  syncingNativeEvents = true;
+  try {
+    const { ParkingBgGeo } = window.Capacitor.Plugins;
+    const result = await ParkingBgGeo.drainEvents();
+    (result.events || []).forEach((e) => logEvent(e.message, e.ts));
+    (result.sessions || []).forEach((s) => {
+      Store.addSession(s);
+    });
+    if (result.sessions && result.sessions.length > 0) renderHistory();
+    Store.setCurrentSession(result.currentSession || null);
+    if (result.currentSession) showParkedUI(result.currentSession);
+    else showIdleUI();
+  } finally {
+    syncingNativeEvents = false;
+  }
 }
 
 /** Shows the right notification-permission card (or none), and re-checks on tab focus

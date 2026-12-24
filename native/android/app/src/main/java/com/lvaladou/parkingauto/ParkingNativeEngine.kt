@@ -64,6 +64,15 @@ class ParkingNativeEngine(context: Context) {
         private const val DEPARTURE_NOTIF_ID = 1001
         private const val ARRIVAL_NOTIF_ID = 1002
 
+        // Shared across every ParkingNativeEngine instance (the service and
+        // each plugin call each construct their own), since @Synchronized
+        // alone locks on `this` and would do nothing to stop two concurrent
+        // instances from racing on the same SharedPreferences-backed state
+        // — which is exactly what caused drain() to be read twice before
+        // either call's clear took effect, duplicating sessions/journal
+        // entries in the UI.
+        private val LOCK = Any()
+
         private val isoFormat = object : ThreadLocal<SimpleDateFormat>() {
             override fun initialValue(): SimpleDateFormat {
                 val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
@@ -103,8 +112,7 @@ class ParkingNativeEngine(context: Context) {
     }
 
     // ---------- Settings ----------
-    @Synchronized
-    fun updateSettings(speedThresholdKmh: Double, confirmMinutes: Int, nagIntervalSeconds: Int) {
+    fun updateSettings(speedThresholdKmh: Double, confirmMinutes: Int, nagIntervalSeconds: Int) = synchronized(LOCK) {
         prefs.edit()
             .putFloat("speedThresholdKmh", speedThresholdKmh.toFloat())
             .putInt("confirmMinutes", confirmMinutes)
@@ -180,15 +188,14 @@ class ParkingNativeEngine(context: Context) {
      * fixes), runs the decision update, then unconditionally remembers this
      * fix for next time. Returns the speedKmh used (or null), for the
      * caller to build a display snapshot from. */
-    @Synchronized
-    fun onFix(lat: Double, lon: Double, speedMps: Float?, time: Long): Double? {
+    fun onFix(lat: Double, lon: Double, speedMps: Float?, time: Long): Double? = synchronized(LOCK) {
         var speedKmh: Double? = if (speedMps != null && speedMps >= 0f) speedMps * 3.6 else null
         if (speedKmh == null && hasFix()) {
             speedKmh = speedKmhBetween(fixLat(), fixLon(), fixTime(), lat, lon, time)
         }
         if (speedKmh != null) update(speedKmh, time)
         setFix(lat, lon, time)
-        return speedKmh
+        speedKmh
     }
 
     private fun speedKmhBetween(lat1: Double, lon1: Double, t1: Long, lat2: Double, lon2: Double, t2: Long): Double? {
@@ -266,8 +273,7 @@ class ParkingNativeEngine(context: Context) {
 
     /** Mirrors js/engine.js's provideEta(): goes dormant for
      * (eta - confirmMinutes) minutes, then re-checks automatically. */
-    @Synchronized
-    fun provideEta(etaMinutes: Int, now: Long) {
+    fun provideEta(etaMinutes: Int, now: Long): Unit = synchronized(LOCK) {
         val dormantMinutes = maxOf(0, etaMinutes - confirmMinutes())
         dormantUntilTs = now + dormantMinutes * 60000L
         cas2Phase = "dormant"
@@ -275,16 +281,14 @@ class ParkingNativeEngine(context: Context) {
         logEvent(now, "ETA fourni : $etaMinutes min")
     }
 
-    @Synchronized
-    fun startManualSession(now: Long): JSONObject? {
-        if (!hasFix()) return null
-        return startSession("manual", now)
+    fun startManualSession(now: Long): JSONObject? = synchronized(LOCK) {
+        if (!hasFix()) return@synchronized null
+        startSession("manual", now)
     }
 
-    @Synchronized
-    fun endManualSession(now: Long): JSONObject? {
-        val current = currentSession() ?: return null
-        return endSession(current, "manual", now)
+    fun endManualSession(now: Long): JSONObject? = synchronized(LOCK) {
+        val current = currentSession() ?: return@synchronized null
+        endSession(current, "manual", now)
     }
 
     private fun startSession(trigger: String, now: Long): JSONObject {
@@ -344,12 +348,11 @@ class ParkingNativeEngine(context: Context) {
     /** Called from JS whenever the app opens or resumes — returns and clears
      * everything recorded since the last drain, plus the current session
      * (if any), so the UI/Historique/Journal can catch up. */
-    @Synchronized
-    fun drain(): JSONObject {
+    fun drain(): JSONObject = synchronized(LOCK) {
         val sessions = getJsonArray("sessions")
         val events = getJsonArray("events")
         prefs.edit().putString("sessions", "[]").putString("events", "[]").apply()
-        return JSONObject().apply {
+        JSONObject().apply {
             put("sessions", sessions)
             put("events", events)
             put("currentSession", currentSession() ?: JSONObject.NULL)
@@ -387,8 +390,7 @@ class ParkingNativeEngine(context: Context) {
      * a bogus duration (e.g. "stopped for 1241 min") inherited from however
      * long ago surveillance last ran, instead of starting fresh. Doesn't
      * touch sessions/events history or the current session, if any. */
-    @Synchronized
-    fun resetMotionState() {
+    fun resetMotionState(): Unit = synchronized(LOCK) {
         belowSinceTs = null
         lastAboveTs = null
         cas2Phase = "none"
