@@ -11,11 +11,10 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 29 · 2026-12-24";
+const APP_VERSION = "build 30 · 2026-12-24";
 
 const els = {};
 let watchId = null;
-let timerInterval = null;
 let engine = null;
 
 // True inside the Capacitor native wrapper (native/), false in the plain PWA.
@@ -83,7 +82,7 @@ async function init() {
 
   const current = Store.getCurrentSession();
   if (current) {
-    showParkedUI(current);
+    showParkedUI();
   }
 
   wireMonitoringToggle();
@@ -126,7 +125,7 @@ async function toggleMonitoring() {
 
 function cacheEls() {
   [
-    "statusBadge", "idlePanel", "startBtn", "parkedPanel", "elapsedTime",
+    "idlePanel", "startBtn", "parkedPanel",
     "stopBtn", "permissionsCard", "requestPermBtn",
     "monitoringStatus", "toggleMonitoringBtn",
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
@@ -284,7 +283,7 @@ async function syncNativeEvents() {
     });
     if (result.sessions && result.sessions.length > 0) renderHistory();
     Store.setCurrentSession(result.currentSession || null);
-    if (result.currentSession) showParkedUI(result.currentSession);
+    if (result.currentSession) showParkedUI();
     else showIdleUI();
   } finally {
     syncingNativeEvents = false;
@@ -335,7 +334,7 @@ function handleEngineEvent(event) {
       // No notify() here — it always fires alongside the first
       // "stoppedTooLong" event, which handles the notification itself.
       logEvent(`Session démarrée (${event.trigger === "motion-auto" ? "détection auto" : "manuel"})`);
-      showParkedUI(event.session);
+      showParkedUI();
       break;
     case "sessionEnded":
       // Likewise, "leftParking" (which always accompanies this when a
@@ -413,7 +412,7 @@ function wireHomeActions() {
       const { session } = await window.Capacitor.Plugins.ParkingBgGeo.startManualSession();
       if (session) {
         Store.setCurrentSession(session);
-        showParkedUI(session);
+        showParkedUI();
         logEvent("Session démarrée (manuel)");
       }
       return;
@@ -451,31 +450,14 @@ function wireEtaPrompt() {
   });
 }
 
-function showParkedUI(session) {
+function showParkedUI() {
   els.idlePanel.classList.add("hidden");
   els.parkedPanel.classList.remove("hidden");
-  els.statusBadge.textContent = "Stationné";
-  els.statusBadge.classList.add("badge-parked");
-
-  clearInterval(timerInterval);
-  timerInterval = setInterval(() => updateElapsed(session), 1000);
-  updateElapsed(session);
-}
-
-function updateElapsed(session) {
-  const durationMs = Date.now() - new Date(session.startedAt).getTime();
-  const totalSec = Math.floor(durationMs / 1000);
-  const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
-  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
-  els.elapsedTime.textContent = `${h}:${m}`;
 }
 
 function showIdleUI() {
-  clearInterval(timerInterval);
   els.parkedPanel.classList.add("hidden");
   els.idlePanel.classList.remove("hidden");
-  els.statusBadge.textContent = "Non stationné";
-  els.statusBadge.classList.remove("badge-parked");
   els.etaPromptCard.classList.add("hidden");
 }
 

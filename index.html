@@ -13,7 +13,6 @@
 <body>
   <header class="topbar">
     <h1>🅿️ Parking Auto</h1>
-    <span id="statusBadge" class="badge badge-idle">Non stationné</span>
   </header>
 
   <p id="appVersion" class="mono" style="margin:4px 16px 0; color:var(--muted);"></p>
@@ -36,9 +35,7 @@
     </section>
 
     <section id="parkedPanel" class="card hidden">
-      <p class="muted">Stationné depuis</p>
-      <p id="elapsedTime" class="big-number">00:00</p>
-      <button id="stopBtn" class="btn btn-primary btn-big">Je suis garé</button>
+      <button id="stopBtn" class="btn btn-success btn-big">Stationné</button>
     </section>
 
     <section id="permissionsCard" class="card warn hidden">
