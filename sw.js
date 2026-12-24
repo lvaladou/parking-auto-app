@@ -1,17 +1,15 @@
 // Minimal offline app-shell cache. No network calls are required at runtime.
 
-const CACHE_NAME = "parking-auto-v4";
+const CACHE_NAME = "parking-auto-v5";
 const ASSETS = [
   "./",
   "index.html",
-  "simulate.html",
   "manifest.webmanifest",
   "css/style.css",
   "js/geo.js",
   "js/engine.js",
   "js/store.js",
   "js/app.js",
-  "js/simulate.js",
   "icons/icon.svg",
 ];
 

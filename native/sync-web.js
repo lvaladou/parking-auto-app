@@ -13,7 +13,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const WWW = path.resolve(__dirname, "www");
 
-const FILES = ["index.html", "simulate.html", "manifest.webmanifest"];
+const FILES = ["index.html", "manifest.webmanifest"];
 const DIRS = ["css", "icons", "js"];
 
 function copyFile(relPath) {

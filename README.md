@@ -76,26 +76,6 @@ Limites assumées : rouler en continu sous le seuil pendant plus de N minutes
 qu'un vrai stationnement — c'est justement ce que couvre la réponse ETA.
 Ajustez les seuils dans **Réglages** selon votre usage.
 
-## Simulateur de scénario (`simulate.html`)
-
-Pour tester sans se déplacer réellement : ouvrez **Simulateur de scénario**
-depuis l'écran d'accueil (ou `simulate.html` directement). Vous construisez un
-trajet — point de départ, puis des étapes "🚗 Rouler vers…" (destination +
-vitesse) et "⏸️ Rester à l'arrêt…" (durée) — et le simulateur l'exécute sur une
-horloge virtuelle à travers le **même moteur de décision que l'app réelle**
-(`js/engine.js`, partagé entre les deux), pas une resimulation approximative :
-mêmes réglages, mêmes seuils. Le résultat affiche un journal horodaté
-(démarrages/arrêts automatiques et leur déclencheur, durée). Il n'écrit jamais
-dans votre session ou historique réels. (Le cycle interactif ETA/dormance
-n'est pas simulé pour l'instant — seul le scénario de base démarrage/arrêt
-est couvert.)
-
-Les points de départ/destination prédéfinis se limitent pour l'instant à deux
-adresses de test à Bruxelles (avenue Brugmann, Forest ; rue Général
-Capiaumont, Etterbeek) — coordonnées trouvées par recherche web, précises au
-niveau de la rue mais pas garanties au numéro exact (pas de géocodeur direct
-accessible depuis l'environnement de développement).
-
 ## Déploiement (GitHub Pages)
 
 Le dossier racine est un site statique autonome (pas de build). Pour
@@ -156,13 +136,12 @@ sur un téléphone qu'on ne peut pas inspecter directement.
 
 ```
 index.html               UI principale (single page, onglets JS)
-simulate.html             simulateur de scénario (voir ci-dessus)
 css/style.css             styles (clair/sombre auto)
 js/geo.js                 distance et vitesse entre positions GPS
-js/engine.js               moteur de décision (partagé app réelle + simulateur)
-js/store.js                persistance locale (historique, réglages)
-js/app.js                  câblage UI de l'app réelle (géoloc, DOM, notifications)
-js/simulate.js              câblage UI du simulateur (horloge virtuelle)
+js/engine.js              moteur de décision (chemin web/PWA — voir
+                          ParkingNativeEngine.kt pour l'équivalent natif)
+js/store.js               persistance locale (historique, réglages)
+js/app.js                 câblage UI de l'app (géoloc, DOM, notifications)
 manifest.webmanifest      métadonnées PWA (installation écran d'accueil)
-sw.js                      service worker (cache hors-ligne de l'app shell)
+sw.js                     service worker (cache hors-ligne de l'app shell)
 ```

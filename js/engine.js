@@ -1,7 +1,9 @@
-// The parking decision engine — with ZERO dependency on the DOM,
-// localStorage, or the Notification API. This is what makes the scenario
-// simulator (simulate.html) trustworthy: it runs this exact same code, not
-// a reimplementation that could quietly drift from the real app's behavior.
+// The parking decision engine for the web/PWA path (no Capacitor — e.g.
+// iPhone, or a desktop/browser install), with ZERO dependency on the DOM,
+// localStorage, or the Notification API. The native Android app instead
+// runs ParkingNativeEngine.kt, a separate port of this same logic — kept in
+// sync by hand, not shared code, so a change to the rules below needs the
+// equivalent change made there too.
 //
 // The rule — a single speed threshold (speedThresholdKmh, 25 km/h default),
 // used asymmetrically in each direction:
@@ -27,8 +29,8 @@
 // stopped paying ("leftUnconfirmed"). A "stoppedTooLong" first-time event
 // starts tracking (for duration/history); "leftParking" ends it.
 //
-// Callers (js/app.js for the real app, js/simulate.js for the simulator)
-// inject how settings are read and how the "current session" is persisted,
+// The caller (js/app.js) injects how settings are read and how the
+// "current session" is persisted,
 // and receive events to update their own UI/storage/notifications.
 //
 // Requires js/geo.js to be loaded first (speedKmhBetween).

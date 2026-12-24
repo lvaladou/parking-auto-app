@@ -1,7 +1,9 @@
 // Main controller: geolocation watch, UI wiring, persistence, notifications.
-// All parking decision logic lives in js/engine.js and is shared verbatim
-// with the scenario simulator (simulate.html) — this file only wires that
-// engine to the DOM, localStorage and the Notification API.
+// On the web/PWA path, parking decision logic lives in js/engine.js; this
+// file only wires that engine to the DOM, localStorage and the Notification
+// API. On native (Capacitor/Android), decisions are instead made by
+// ParkingNativeEngine.kt running in the background service — see
+// ParkingBgGeoPlugin.kt for the bridge.
 //
 // v2: single speed threshold, asymmetric rule — see js/engine.js for the
 // exact "départ instantané / arrivée après N minutes sans reratteindre le
@@ -9,7 +11,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 26 · 2026-12-24";
+const APP_VERSION = "build 27 · 2026-12-24";
 
 const els = {};
 let watchId = null;
