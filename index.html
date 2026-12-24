@@ -16,8 +16,8 @@
     <span id="statusBadge" class="badge badge-idle">Non stationné</span>
   </header>
 
-  <p id="appVersion" style="margin:4px 16px 0; font-size:0.68rem; color:#8992A0; font-family:ui-monospace,monospace;"></p>
-  <p id="debugInfo" style="margin:2px 16px 0; font-size:0.72rem; color:#8992A0; font-family:ui-monospace,monospace;">En attente de données GPS…</p>
+  <p id="appVersion" class="mono" style="margin:4px 16px 0; color:var(--muted);"></p>
+  <p id="debugInfo" class="mono" style="margin:2px 16px 0; color:var(--muted);">En attente de données GPS…</p>
 
   <main id="view-home" class="view">
     <section id="monitoringCard" class="card">
@@ -80,7 +80,7 @@
       <h2>Journal</h2>
       <p class="hint">Ce que l'app a fait, dans l'ordre — utile pour comprendre après coup ce qui s'est
         passé pendant un trajet (démarrages, permissions, détections, erreurs).</p>
-      <div id="logList" class="list" style="font-family:ui-monospace,monospace; font-size:0.8rem;"></div>
+      <div id="logList" class="list mono"></div>
       <button id="clearLogBtn" class="btn btn-ghost">Vider le journal</button>
     </section>
   </main>
@@ -106,7 +106,7 @@
       <h2>Notifications</h2>
       <label class="row"><input type="checkbox" id="setNotif" /> Activer les notifications</label>
       <button id="testNotifBtn" class="btn btn-ghost">Tester la notification</button>
-      <p id="notifDiag" class="hint" style="font-family:ui-monospace,monospace; white-space:pre-wrap;"></p>
+      <p id="notifDiag" class="hint mono" style="white-space:pre-wrap;"></p>
     </section>
 
     <section class="card">

@@ -80,6 +80,11 @@ details.card > *:not(summary) { margin-top: 10px; }
 .muted { color: var(--muted); margin: 4px 0; }
 .hint { color: var(--muted); font-size: 0.82rem; }
 
+/* One size/family for every bit of technical/debug text (version line,
+   live debug line, journal entries, notification diagnostic) — these used
+   to each set their own font-size (0.68/0.72/0.8rem) inline. */
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }
+
 .btn {
   border: none;
   border-radius: 10px;
