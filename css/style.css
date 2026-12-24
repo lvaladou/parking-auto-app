@@ -63,6 +63,17 @@ body {
 }
 .card h2 { margin-top: 0; font-size: 1rem; }
 
+details.card summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 1rem;
+  list-style: none;
+}
+details.card summary::-webkit-details-marker { display: none; }
+details.card summary::after { content: "›"; float: right; transition: transform 0.15s; }
+details.card[open] summary::after { transform: rotate(90deg); }
+details.card > *:not(summary) { margin-top: 10px; }
+
 .alert { border-color: var(--primary); background: rgba(27,111,214,0.08); }
 .warn { border-color: #e0a800; background: rgba(224,168,0,0.08); }
 

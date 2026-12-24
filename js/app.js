@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 24 · 2026-12-24";
+const APP_VERSION = "build 25 · 2026-12-24";
 
 const els = {};
 let watchId = null;
@@ -156,19 +156,62 @@ function cacheEls() {
 }
 
 // ---------- Navigation ----------
+const VIEW_ORDER = ["home", "history", "settings"];
+
+function switchToView(viewName) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === viewName));
+  document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
+  document.getElementById(`view-${viewName}`).classList.remove("hidden");
+  if (viewName === "history") {
+    renderHistory();
+    renderLog();
+  }
+}
+
 function wireNav() {
   document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
-      document.getElementById(`view-${tab.dataset.view}`).classList.remove("hidden");
-      if (tab.dataset.view === "history") {
-        renderHistory();
-        renderLog();
-      }
-    });
+    tab.addEventListener("click", () => switchToView(tab.dataset.view));
   });
+  wireSwipeNav();
+}
+
+/** Swipe left/right anywhere on the page switches to the next/previous tab,
+ * like a native app's tab carousel — left reveals what's to the right in
+ * VIEW_ORDER, right reveals what's to the left. Skips gestures that start on
+ * a range slider (dragging one is itself a horizontal gesture) and anything
+ * too vertical or too short to be a deliberate swipe. */
+function wireSwipeNav() {
+  let startX = null;
+  let startY = null;
+  let skip = false;
+  const THRESHOLD_PX = 60;
+
+  document.body.addEventListener(
+    "touchstart",
+    (e) => {
+      const t = e.touches[0];
+      skip = e.target.tagName === "INPUT" && e.target.type === "range";
+      startX = t.clientX;
+      startY = t.clientY;
+    },
+    { passive: true }
+  );
+
+  document.body.addEventListener(
+    "touchend",
+    (e) => {
+      if (skip || startX === null) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      startX = null;
+      if (Math.abs(dx) < THRESHOLD_PX || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      const current = VIEW_ORDER.indexOf(document.querySelector(".tab.active").dataset.view);
+      const next = Math.max(0, Math.min(VIEW_ORDER.length - 1, current + (dx < 0 ? 1 : -1)));
+      if (next !== current) switchToView(VIEW_ORDER[next]);
+    },
+    { passive: true }
+  );
 }
 
 // ---------- Geolocation ----------

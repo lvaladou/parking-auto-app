@@ -23,7 +23,7 @@
     <section id="monitoringCard" class="card">
       <p class="muted">Surveillance</p>
       <p id="monitoringStatus" class="big-number" style="font-size:1.3rem;">Désactivée</p>
-      <button id="toggleMonitoringBtn" class="btn btn-primary">Activer la surveillance</button>
+      <button id="toggleMonitoringBtn" class="btn btn-primary btn-big">Activer la surveillance</button>
       <p class="hint">Détecte automatiquement vos départs et arrivées en arrière-plan. Désactivez-la
         si vous n'avez pas besoin de suivi (vacances, par exemple).</p>
     </section>
@@ -38,18 +38,18 @@
     <section id="parkedPanel" class="card hidden">
       <p class="muted">Stationné depuis</p>
       <p id="elapsedTime" class="big-number">00:00</p>
-      <button id="stopBtn" class="btn btn-danger">Je suis garé</button>
+      <button id="stopBtn" class="btn btn-primary btn-big">Je suis garé</button>
     </section>
 
     <section id="permissionsCard" class="card warn hidden">
       <p>📍 La géolocalisation est nécessaire pour détecter automatiquement votre départ et votre arrivée.</p>
-      <button id="requestPermBtn" class="btn btn-primary">Activer la localisation</button>
+      <button id="requestPermBtn" class="btn btn-primary btn-big">Activer la localisation</button>
     </section>
 
     <section id="notifPermCard" class="card warn hidden">
       <p>🔔 Sans notifications autorisées, le suivi fonctionne mais vous ne recevrez pas les rappels
         « as-tu payé ? » / « as-tu arrêté ton paiement ? ».</p>
-      <button id="requestNotifBtn" class="btn btn-primary">Activer les notifications</button>
+      <button id="requestNotifBtn" class="btn btn-primary btn-big">Activer les notifications</button>
     </section>
 
     <section id="notifDeniedCard" class="card warn hidden">
@@ -64,7 +64,7 @@
       <label>Minutes avant d'arriver
         <input type="number" id="etaMinutesInput" min="0" step="1" placeholder="ex: 12" />
       </label>
-      <button id="etaSubmitBtn" class="btn btn-primary">Confirmer</button>
+      <button id="etaSubmitBtn" class="btn btn-primary btn-big">Confirmer</button>
       <p class="hint">Sans réponse, l'app vous redemande chaque minute jusqu'à ce que vous repartiez
         ou que vous confirmiez avec « Je suis garé ».</p>
     </section>
@@ -87,7 +87,7 @@
 
   <main id="view-settings" class="view hidden">
     <section class="card">
-      <h2>Réglages</h2>
+      <h2>Détection</h2>
       <label>Seuil de vitesse (km/h)
         <input type="range" id="setSpeedThreshold" min="10" max="50" step="1" />
         <span id="setSpeedThresholdVal"></span>
@@ -100,28 +100,34 @@
         <input type="range" id="setNagInterval" min="15" max="180" step="15" />
         <span id="setNagIntervalVal"></span>
       </label>
-      <label class="row"><input type="checkbox" id="setNotif" /> Notifications</label>
-      <div class="btn-row">
-        <button id="exportBtn" class="btn btn-ghost">Exporter mes données</button>
-        <button id="resetBtn" class="btn btn-danger">Réinitialiser</button>
-      </div>
     </section>
+
     <section class="card">
-      <h2>Diagnostic notifications</h2>
+      <h2>Notifications</h2>
+      <label class="row"><input type="checkbox" id="setNotif" /> Activer les notifications</label>
+      <button id="testNotifBtn" class="btn btn-ghost">Tester la notification</button>
       <p id="notifDiag" class="hint" style="font-family:ui-monospace,monospace; white-space:pre-wrap;"></p>
-      <button id="testNotifBtn" class="btn btn-primary">Tester la notification</button>
     </section>
+
     <section class="card">
       <h2>Simulateur de scénario</h2>
       <p class="hint">
         Construisez un trajet (conduite + arrêts) et voyez exactement ce que l'app aurait fait,
         sans avoir besoin de vous déplacer réellement — utile pour tester vos réglages.
       </p>
-      <a href="simulate.html" class="btn btn-primary">Ouvrir le simulateur</a>
+      <a href="simulate.html" class="btn btn-primary btn-big">Ouvrir le simulateur</a>
     </section>
 
     <section class="card">
-      <h2>À savoir</h2>
+      <h2>Données</h2>
+      <div class="btn-row">
+        <button id="exportBtn" class="btn btn-ghost">Exporter mes données</button>
+        <button id="resetBtn" class="btn btn-danger">Réinitialiser</button>
+      </div>
+    </section>
+
+    <details class="card">
+      <summary>À savoir</summary>
       <p class="hint">
         <strong>Version 1 — modèle simplifié :</strong> pas de zones ni de tarifs pour l'instant.
         L'app suppose que tout endroit où vous vous arrêtez après avoir conduit est payant, et se
@@ -134,29 +140,24 @@
       </p>
       <p class="hint">
         <strong>Départ</strong> — dès que la vitesse atteint le seuil, <em>à condition</em> d'être restée
-        en dessous sans interruption pendant le délai réglé (5 min par défaut) juste avant : l'app
-        demande aussitôt « as-tu arrêté ton paiement ? ». Pas besoin de rouler longtemps après — un stop
-        ou un feu juste après être reparti ne change rien, c'est l'instant du démarrage qui compte.
+        en dessous sans interruption pendant le délai réglé juste avant : l'app demande aussitôt
+        « as-tu arrêté ton paiement ? », puis redemande régulièrement tant que vous roulez sans
+        avoir rouvert l'app.
       </p>
       <p class="hint">
         <strong>Arrivée</strong> — une fois la vitesse atteinte au moins une fois, si elle ne la
         ratteint plus pendant le délai réglé (peu importe les variations en dessous entre-temps),
         l'app demande « as-tu bien pensé à payer ton stationnement ? ». Sans réponse, elle redemande
-        toutes les 30 secondes (seulement si l'app reste active) jusqu'à ce que vous repartiez ou
+        régulièrement jusqu'à ce que vous repartiez, confirmiez avec « Je suis garé », ou
         indiquiez un temps d'attente estimé (ex. bloqué dans le trafic).
       </p>
       <p class="hint">
-        Ce deuxième rappel apparaît même sans suivi en cours (ex. l'app ne vous a pas vu arriver à cet
-        endroit). Pas de Bluetooth : la connexion à l'autoradio n'est pas détectable par une app web,
-        sur aucun téléphone — voir le README pour le détail technique.
+        <strong>Limite technique :</strong> dans la version web (PWA), les navigateurs (surtout sur iPhone)
+        arrêtent la géolocalisation quand l'app est fermée ou l'écran verrouillé — gardez-la ouverte en
+        arrière-plan pendant votre trajet. Dans l'app native Android, la détection tourne en arrière-plan
+        indépendamment de l'app, via la notification persistante « Surveillance en cours ».
       </p>
-      <p class="hint">
-        <strong>Limite technique :</strong> par mesure de confidentialité, les navigateurs (surtout sur iPhone)
-        arrêtent la géolocalisation quand l'app est fermée ou l'écran verrouillé. Gardez l'app ouverte en
-        arrière-plan pendant votre trajet pour une détection fiable ; à la réouverture, l'app revérifie
-        immédiatement votre position.
-      </p>
-    </section>
+    </details>
   </main>
 
   <nav class="tabbar">
