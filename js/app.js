@@ -9,7 +9,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 25 · 2026-12-24";
+const APP_VERSION = "build 26 · 2026-12-24";
 
 const els = {};
 let watchId = null;
@@ -492,7 +492,7 @@ function showIdleUI() {
   clearInterval(timerInterval);
   els.parkedPanel.classList.add("hidden");
   els.idlePanel.classList.remove("hidden");
-  els.statusBadge.textContent = "Inactif";
+  els.statusBadge.textContent = "Non stationné";
   els.statusBadge.classList.remove("badge-parked");
   els.etaPromptCard.classList.add("hidden");
 }

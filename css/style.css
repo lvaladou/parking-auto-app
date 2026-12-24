@@ -104,6 +104,19 @@ form label {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+.setting { margin-bottom: 18px; }
+.setting:last-child { margin-bottom: 0; }
+.setting label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.setting .setting-val { font-weight: 700; color: var(--text); white-space: nowrap; }
+.setting input[type="range"] { display: block; width: 100%; }
 form input[type="text"],
 form input[type="number"],
 form input[type="time"] {

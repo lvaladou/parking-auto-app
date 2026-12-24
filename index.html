@@ -13,7 +13,7 @@
 <body>
   <header class="topbar">
     <h1>🅿️ Parking Auto</h1>
-    <span id="statusBadge" class="badge badge-idle">Inactif</span>
+    <span id="statusBadge" class="badge badge-idle">Non stationné</span>
   </header>
 
   <p id="appVersion" style="margin:4px 16px 0; font-size:0.68rem; color:#8992A0; font-family:ui-monospace,monospace;"></p>
@@ -88,18 +88,18 @@
   <main id="view-settings" class="view hidden">
     <section class="card">
       <h2>Détection</h2>
-      <label>Seuil de vitesse (km/h)
+      <div class="setting">
+        <label for="setSpeedThreshold">Seuil de vitesse <span id="setSpeedThresholdVal" class="setting-val"></span></label>
         <input type="range" id="setSpeedThreshold" min="10" max="50" step="1" />
-        <span id="setSpeedThresholdVal"></span>
-      </label>
-      <label>Minutes avant l'alerte
+      </div>
+      <div class="setting">
+        <label for="setConfirmMinutes">Minutes avant l'alerte <span id="setConfirmMinutesVal" class="setting-val"></span></label>
         <input type="range" id="setConfirmMinutes" min="1" max="10" step="1" />
-        <span id="setConfirmMinutesVal"></span>
-      </label>
-      <label>Rappel toutes les (secondes)
+      </div>
+      <div class="setting">
+        <label for="setNagInterval">Rappel toutes les <span id="setNagIntervalVal" class="setting-val"></span></label>
         <input type="range" id="setNagInterval" min="15" max="180" step="15" />
-        <span id="setNagIntervalVal"></span>
-      </label>
+      </div>
     </section>
 
     <section class="card">
