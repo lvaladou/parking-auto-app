@@ -152,10 +152,24 @@ class ParkingNativeEngine(context: Context) {
 
     /** Last time the "awaiting" phase re-notified — cas 4 (arrivée) repeats
      * every nagIntervalMs() until you drive off (cas 1) or tap "Je suis
-     * garé" (endManualSession), unlike cas 3 (départ), which is one-shot. */
+     * garé" (endManualSession). */
     private var lastNagTs: Long?
         get() = getLongOrNull("lastNagTs")
         set(v) = putLongOrNull("lastNagTs", v)
+
+    /** cas 1 (départ) equivalent of cas2Phase/lastNagTs: "none" or
+     * "awaiting". Repeats "as-tu arrêté ton paiement ?" every
+     * nagIntervalMs() while still driving and unacknowledged, until either
+     * you open the app (drain() clears it — see drain()) or you stop again
+     * (update()'s below-threshold branch clears it too, since the question
+     * becomes moot once you're no longer driving away). */
+    private var cas1Phase: String
+        get() = prefs.getString("cas1Phase", "none") ?: "none"
+        set(v) = prefs.edit().putString("cas1Phase", v).apply()
+
+    private var lastDepartureNagTs: Long?
+        get() = getLongOrNull("lastDepartureNagTs")
+        set(v) = putLongOrNull("lastDepartureNagTs", v)
 
     // ---------- Last GPS fix (fallback speed calc + session start position) ----------
     private fun hasFix(): Boolean = prefs.contains("fixLat")
@@ -224,9 +238,20 @@ class ParkingNativeEngine(context: Context) {
                 if (belowDurationMs >= confirmMs) {
                     val current = currentSession()
                     if (current != null) endSession(current, "auto-drive", now)
+                    cas1Phase = "awaiting"
+                    lastDepartureNagTs = now
                     notify(DEPARTURE_NOTIF_ID, "🚗 Oh oh…", "As-tu arrêté ton paiement ?")
                     val mins = Math.round(belowDurationMs / 60000.0)
                     logEvent(now, "Départ détecté (arrêté depuis $mins min) — notification \"as-tu arrêté ton paiement ?\"")
+                }
+            } else if (cas1Phase == "awaiting") {
+                // Still driving, not yet acknowledged (opening the app clears
+                // this — see drain()) — repeat like cas 4 does.
+                val last = lastDepartureNagTs
+                if (last == null || now - last >= nagIntervalMs()) {
+                    lastDepartureNagTs = now
+                    notify(DEPARTURE_NOTIF_ID, "🚗 Oh oh…", "As-tu arrêté ton paiement ?")
+                    logEvent(now, "Rappel — notification \"as-tu arrêté ton paiement ?\"")
                 }
             }
             belowSinceTs = null
@@ -237,6 +262,10 @@ class ParkingNativeEngine(context: Context) {
             lastNagTs = null
         } else {
             if (belowSinceTs == null) belowSinceTs = now
+            // Stopping again makes "as-tu arrêté ton paiement ?" moot until
+            // the next real departure — cas 2 (arrivée) takes over instead.
+            cas1Phase = "none"
+            lastDepartureNagTs = null
             checkCas2(now, confirmMs)
         }
     }
@@ -352,6 +381,14 @@ class ParkingNativeEngine(context: Context) {
         val sessions = getJsonArray("sessions")
         val events = getJsonArray("events")
         prefs.edit().putString("sessions", "[]").putString("events", "[]").apply()
+        // Opening the app acknowledges an in-progress departure nag (cas 1)
+        // — unlike cas 4's arrival nag, which only the "Je suis garé" button
+        // silences, there's no dedicated action for "I stopped my payment".
+        if (cas1Phase == "awaiting") {
+            cas1Phase = "none"
+            lastDepartureNagTs = null
+            notificationManager.cancel(DEPARTURE_NOTIF_ID)
+        }
         JSONObject().apply {
             put("sessions", sessions)
             put("events", events)
@@ -396,6 +433,8 @@ class ParkingNativeEngine(context: Context) {
         cas2Phase = "none"
         dormantUntilTs = null
         lastNagTs = null
+        cas1Phase = "none"
+        lastDepartureNagTs = null
         cancelAlerts()
     }
 
