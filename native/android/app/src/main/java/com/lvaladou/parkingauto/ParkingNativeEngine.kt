@@ -2,7 +2,9 @@ package com.lvaladou.parkingauto
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -151,8 +153,8 @@ class ParkingNativeEngine(context: Context) {
         set(v) = putLongOrNull("dormantUntilTs", v)
 
     /** Last time the "awaiting" phase re-notified — cas 4 (arrivée) repeats
-     * every nagIntervalMs() until you drive off (cas 1) or tap "Je suis
-     * garé" (endManualSession). */
+     * every nagIntervalMs() until you drive off (cas 1) or the status
+     * button acknowledges it (acknowledgeAlert()). */
     private var lastNagTs: Long?
         get() = getLongOrNull("lastNagTs")
         set(v) = putLongOrNull("lastNagTs", v)
@@ -160,9 +162,9 @@ class ParkingNativeEngine(context: Context) {
     /** cas 1 (départ) equivalent of cas2Phase/lastNagTs: "none" or
      * "awaiting". Repeats "as-tu arrêté ton paiement ?" every
      * nagIntervalMs() while still driving and unacknowledged, until either
-     * you open the app (drain() clears it — see drain()) or you stop again
-     * (update()'s below-threshold branch clears it too, since the question
-     * becomes moot once you're no longer driving away). */
+     * the status button acknowledges it (acknowledgeAlert()) or you stop
+     * again (update()'s below-threshold branch clears it too, since the
+     * question becomes moot once you're no longer driving away). */
     private var cas1Phase: String
         get() = prefs.getString("cas1Phase", "none") ?: "none"
         set(v) = prefs.edit().putString("cas1Phase", v).apply()
@@ -289,9 +291,9 @@ class ParkingNativeEngine(context: Context) {
             return
         }
         // cas2Phase == "awaiting": already notified at least once — repeat
-        // every nagIntervalMs() until cas 1 resets the cycle (driving off)
-        // or the user taps "Je suis garé" (endManualSession, which resets
-        // cas2Phase itself) or provideEta() goes dormant.
+        // every nagIntervalMs() until cas 1 resets the cycle (driving off),
+        // the status button acknowledges it (acknowledgeAlert()), or
+        // provideEta() goes dormant.
         val last = lastNagTs
         if (last == null || now - last >= nagIntervalMs()) {
             lastNagTs = now
@@ -302,22 +304,42 @@ class ParkingNativeEngine(context: Context) {
 
     /** Mirrors js/engine.js's provideEta(): goes dormant for
      * (eta - confirmMinutes) minutes, then re-checks automatically. */
-    fun provideEta(etaMinutes: Int, now: Long): Unit = synchronized(LOCK) {
+    // Returns a fresh statusSnapshot() so the UI can show the orange
+    // "En mouvement" dormant state right away, instead of waiting for the
+    // next GPS fix to come in (which may be a while, especially while
+    // genuinely stationary) — mirrors js/engine.js's provideEta().
+    fun provideEta(etaMinutes: Int, now: Long): JSONObject = synchronized(LOCK) {
         val dormantMinutes = maxOf(0, etaMinutes - confirmMinutes())
         dormantUntilTs = now + dormantMinutes * 60000L
         cas2Phase = "dormant"
         if (dormantMinutes == 0) checkCas2(now, confirmMinutes() * 60000L)
         logEvent(now, "ETA fourni : $etaMinutes min")
+        statusSnapshot(null, now)
     }
 
-    fun startManualSession(now: Long): JSONObject? = synchronized(LOCK) {
-        if (!hasFix()) return@synchronized null
-        startSession("manual", now)
-    }
-
-    fun endManualSession(now: Long): JSONObject? = synchronized(LOCK) {
-        val current = currentSession() ?: return@synchronized null
-        endSession(current, "manual", now)
+    /** The status button's tap action — clears whichever alert (départ or
+     * arrivée) is currently "awaiting", cancels its notification and stops
+     * its repeat, without touching the current session: départ/arrivée are
+     * decided purely from GPS (see update()/checkCas2()), the button only
+     * ever mirrors that and lets you silence the alert. lastAboveTs is
+     * cleared on the arrivée side for the same reason endSession() clears
+     * it — otherwise checkCas2() would see the confirm window already
+     * elapsed and re-arm "awaiting" on the very next fix. */
+    fun acknowledgeAlert(now: Long): Unit = synchronized(LOCK) {
+        if (cas1Phase == "awaiting") {
+            cas1Phase = "none"
+            lastDepartureNagTs = null
+            notificationManager.cancel(DEPARTURE_NOTIF_ID)
+            logEvent(now, "Statut confirmé (En mouvement)")
+        }
+        if (cas2Phase == "awaiting") {
+            cas2Phase = "none"
+            lastNagTs = null
+            lastAboveTs = null
+            dormantUntilTs = null
+            notificationManager.cancel(ARRIVAL_NOTIF_ID)
+            logEvent(now, "Statut confirmé (À l'arrêt)")
+        }
     }
 
     private fun startSession(trigger: String, now: Long): JSONObject {
@@ -381,14 +403,6 @@ class ParkingNativeEngine(context: Context) {
         val sessions = getJsonArray("sessions")
         val events = getJsonArray("events")
         prefs.edit().putString("sessions", "[]").putString("events", "[]").apply()
-        // Opening the app acknowledges an in-progress departure nag (cas 1)
-        // — unlike cas 4's arrival nag, which only the "Je suis garé" button
-        // silences, there's no dedicated action for "I stopped my payment".
-        if (cas1Phase == "awaiting") {
-            cas1Phase = "none"
-            lastDepartureNagTs = null
-            notificationManager.cancel(DEPARTURE_NOTIF_ID)
-        }
         JSONObject().apply {
             put("sessions", sessions)
             put("events", events)
@@ -403,6 +417,10 @@ class ParkingNativeEngine(context: Context) {
         val threshold = thresholdKmh()
         val confirmMs = confirmMinutes() * 60000L
         val state = if (speedKmh != null && speedKmh >= threshold) "above" else "below"
+        // Drives the status button: red (unacknowledged) exactly when the
+        // current direction's alert is still "awaiting" — see acknowledgeAlert().
+        val alertPending = (state == "above" && cas1Phase == "awaiting") ||
+            (state == "below" && cas2Phase == "awaiting")
         return JSONObject().apply {
             put("speedKmh", speedKmh ?: JSONObject.NULL)
             put("state", state)
@@ -411,6 +429,7 @@ class ParkingNativeEngine(context: Context) {
             put("confirmMs", confirmMs)
             put("cas2Phase", cas2Phase)
             put("dormantUntilTs", dormantUntilTs ?: JSONObject.NULL)
+            put("alertPending", alertPending)
         }
     }
 
@@ -439,12 +458,25 @@ class ParkingNativeEngine(context: Context) {
     }
 
     private fun notify(id: Int, title: String, body: String) {
+        // Tapping the alert should land you on Accueil, where the status
+        // button is, not wherever the app happened to be left open (e.g.
+        // Réglages) — see MainActivity.onNewIntent.
+        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+            putExtra("openView", "home")
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            appContext,
+            id,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val builder = NotificationCompat.Builder(appContext, ALERT_CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
         notificationManager.notify(id, builder.build())
     }
 }

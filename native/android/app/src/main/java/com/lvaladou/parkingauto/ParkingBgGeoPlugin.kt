@@ -154,25 +154,15 @@ class ParkingBgGeoPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun startManualSession(call: PluginCall) {
-        val session = ParkingNativeEngine(context).startManualSession(System.currentTimeMillis())
-        val result = JSObject()
-        if (session != null) result.put("session", JSObject(session.toString()))
-        call.resolve(result)
-    }
-
-    @PluginMethod
-    fun endManualSession(call: PluginCall) {
-        val record = ParkingNativeEngine(context).endManualSession(System.currentTimeMillis())
-        val result = JSObject()
-        if (record != null) result.put("record", JSObject(record.toString()))
-        call.resolve(result)
+    fun acknowledgeAlert(call: PluginCall) {
+        ParkingNativeEngine(context).acknowledgeAlert(System.currentTimeMillis())
+        call.resolve()
     }
 
     @PluginMethod
     fun provideEta(call: PluginCall) {
         val minutes = call.getInt("minutes") ?: 0
-        ParkingNativeEngine(context).provideEta(minutes, System.currentTimeMillis())
-        call.resolve()
+        val status = ParkingNativeEngine(context).provideEta(minutes, System.currentTimeMillis())
+        call.resolve(JSObject(status.toString()))
     }
 }

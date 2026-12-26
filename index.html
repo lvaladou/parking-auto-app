@@ -27,15 +27,11 @@
         si vous n'avez pas besoin de suivi (vacances, par exemple).</p>
     </section>
 
-    <section id="idlePanel" class="card">
-      <p class="muted">Aucun stationnement en cours.</p>
-      <button id="startBtn" class="btn btn-primary btn-big">Je suis garé</button>
-      <p class="hint">La surveillance démarre le suivi automatiquement dès qu'elle détecte que vous
-        avez roulé puis que vous êtes à l'arrêt. Utilisez ce bouton pour le déclencher vous-même.</p>
-    </section>
-
-    <section id="parkedPanel" class="card hidden">
-      <button id="stopBtn" class="btn btn-success btn-big">Stationné</button>
+    <section id="statusCard" class="card">
+      <button id="statusBtn" class="btn btn-primary btn-big">À l'arrêt</button>
+      <p class="hint">Reflète ce que la surveillance détecte en ce moment. En rouge, une alerte est
+        en cours — touchez le bouton pour la confirmer et arrêter les rappels (le statut ne change
+        pas, seule sa couleur passe au bleu).</p>
     </section>
 
     <section id="permissionsCard" class="card warn hidden">
@@ -62,8 +58,8 @@
         <input type="number" id="etaMinutesInput" min="0" step="1" placeholder="ex: 12" />
       </label>
       <button id="etaSubmitBtn" class="btn btn-primary btn-big">Confirmer</button>
-      <p class="hint">Sans réponse, l'app vous redemande chaque minute jusqu'à ce que vous repartiez
-        ou que vous confirmiez avec « Je suis garé ».</p>
+      <p class="hint">Sans réponse, l'app vous redemande régulièrement jusqu'à ce que vous repartiez
+        ou que vous confirmiez le statut avec le bouton de la page d'accueil.</p>
     </section>
   </main>
 
@@ -122,17 +118,24 @@
         différemment dans chaque sens.
       </p>
       <p class="hint">
+        <strong>Le bouton de la page d'accueil</strong> affiche le statut détecté — « En mouvement » ou
+        « À l'arrêt » — et change de couleur selon qu'une alerte est en cours (rouge) ou non (bleu).
+        Le toucher pendant qu'il est rouge confirme l'alerte et arrête les rappels ; le texte ne
+        change pas, seule la couleur passe au bleu.
+      </p>
+      <p class="hint">
         <strong>Départ</strong> — dès que la vitesse atteint le seuil, <em>à condition</em> d'être restée
-        en dessous sans interruption pendant le délai réglé juste avant : l'app demande aussitôt
-        « as-tu arrêté ton paiement ? », puis redemande régulièrement tant que vous roulez sans
-        avoir rouvert l'app.
+        en dessous sans interruption pendant le délai réglé juste avant : le statut passe à « En
+        mouvement » en rouge, et l'app demande aussitôt « as-tu arrêté ton paiement ? », puis
+        redemande régulièrement jusqu'à ce que vous confirmiez.
       </p>
       <p class="hint">
         <strong>Arrivée</strong> — une fois la vitesse atteinte au moins une fois, si elle ne la
-        ratteint plus pendant le délai réglé (peu importe les variations en dessous entre-temps),
-        l'app demande « as-tu bien pensé à payer ton stationnement ? ». Sans réponse, elle redemande
-        régulièrement jusqu'à ce que vous repartiez, confirmiez avec « Je suis garé », ou
-        indiquiez un temps d'attente estimé (ex. bloqué dans le trafic).
+        ratteint plus pendant le délai réglé (peu importe les variations en dessous entre-temps), le
+        statut passe à « À l'arrêt » en rouge, et l'app demande « as-tu bien pensé à payer ton
+        stationnement ? ». Sans réponse, elle redemande régulièrement jusqu'à ce que vous confirmiez,
+        repartiez (le cycle se réinitialise), ou indiquiez un temps d'attente estimé (ex. bloqué
+        dans le trafic — l'alerte se met en pause sans vous faire confirmer).
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> dans la version web (PWA), les navigateurs (surtout sur iPhone)

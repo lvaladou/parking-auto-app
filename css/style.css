@@ -86,8 +86,8 @@ details.card > *:not(summary) { margin-top: 10px; }
   margin: 4px 4px 4px 0;
 }
 .btn-primary { background: var(--primary); color: white; }
-.btn-success { background: #2ecc71; color: #06280f; }
 .btn-danger { background: var(--danger); color: white; }
+.btn-warn { background: #e0a800; color: #2b1d00; }
 .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn-big { width: 100%; padding: 18px; font-size: 1.1rem; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }

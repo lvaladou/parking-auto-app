@@ -11,7 +11,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 32 · 2026-12-26";
+const APP_VERSION = "build 33 · 2026-12-26";
 
 const els = {};
 let watchId = null;
@@ -80,11 +80,6 @@ async function init() {
     }
   });
 
-  const current = Store.getCurrentSession();
-  if (current) {
-    showParkedUI();
-  }
-
   wireMonitoringToggle();
   updateMonitoringUI();
   // Off by default (see DEFAULT_SETTINGS) — a fresh install, or an explicit
@@ -125,8 +120,7 @@ async function toggleMonitoring() {
 
 function cacheEls() {
   [
-    "idlePanel", "startBtn", "parkedPanel",
-    "stopBtn", "permissionsCard", "requestPermBtn",
+    "statusBtn", "permissionsCard", "requestPermBtn",
     "monitoringStatus", "toggleMonitoringBtn",
     "notifPermCard", "requestNotifBtn", "notifDeniedCard", "debugInfo", "appVersion",
     "notifDiag", "testNotifBtn",
@@ -283,8 +277,6 @@ async function syncNativeEvents() {
     });
     if (result.sessions && result.sessions.length > 0) renderHistory();
     Store.setCurrentSession(result.currentSession || null);
-    if (result.currentSession) showParkedUI();
-    else showIdleUI();
   } finally {
     syncingNativeEvents = false;
   }
@@ -333,36 +325,31 @@ function handleEngineEvent(event) {
       // No notify() here — it always fires alongside the first
       // "stoppedTooLong" event, which handles the notification itself.
       logEvent(`Session démarrée (${event.trigger === "motion-auto" ? "détection auto" : "manuel"})`);
-      showParkedUI();
       break;
     case "sessionEnded":
       // Likewise, "leftParking" (which always accompanies this when a
       // session was active) handles the notification — avoids firing twice.
       logEvent(`Session terminée (${Math.round(event.record.durationMs / 60000)} min, ${event.reason === "auto-drive" ? "redémarrage auto" : "manuel"})`);
       Store.addSession(event.record);
-      showIdleUI();
       renderHistory();
       break;
     case "leftParking":
       // Cas 1 — départ : fires once, right at the instant speed crosses
       // back above the threshold after a confirmed stop.
       logEvent(`Départ détecté (arrêté depuis ${Math.round(event.belowDurationMs / 60000)} min) — notification "as-tu arrêté ton paiement ?"`);
-      els.etaPromptCard.classList.add("hidden");
       notify("🚗 Oh oh…", "As-tu arrêté ton paiement ?");
       break;
     case "leftUnconfirmed":
       // Same crossing, but no session had been tracked — e.g. the app
       // never saw you arrive at this spot. Still worth the reminder (the
       // notify() call itself lives on "leftParking", which always fires
-      // alongside this one — nothing to do here beyond hiding the prompt).
-      els.etaPromptCard.classList.add("hidden");
+      // alongside this one).
       break;
     case "stoppedTooLong":
       // Cas 2 — arrivée : fires once the threshold hasn't been reached for
       // the confirm window, then stays silent until the next departure or
       // an ETA answer.
       logEvent('Arrêt prolongé détecté — notification "as-tu payé ton stationnement ?"');
-      els.etaPromptCard.classList.remove("hidden");
       notify("🅿️ Oh oh…", "As-tu bien pensé à payer ton stationnement ?");
       break;
     case "speedUpdate":
@@ -378,6 +365,8 @@ function handleEngineEvent(event) {
  * field, position jitter), so seeing this is the only practical way to
  * debug detection issues reported from an actual phone. */
 function updateDebugInfo(event) {
+  renderStatusButton(event.state, event.alertPending, event.cas2Phase === "dormant");
+  els.etaPromptCard?.classList.toggle("hidden", event.cas2Phase !== "awaiting");
   if (!els.debugInfo) return;
   const speedTxt = event.speedKmh === null ? "?" : event.speedKmh.toFixed(1);
   const accTxt = lastAccuracy !== null ? ` · précision GPS ±${Math.round(lastAccuracy)}m` : "";
@@ -401,32 +390,32 @@ function updateDebugInfo(event) {
   }
 }
 
-// ---------- Session lifecycle (UI-triggered) ----------
-// Native: delegates to ParkingNativeEngine (the Kotlin service owns session
-// state there) instead of the local JS engine instance, which the native
-// build no longer feeds live positions to — see startNativeLocationWatch.
+// ---------- Status button (acknowledge the current alert) ----------
+// Session start/end is now fully automatic (motion-driven, on both native
+// and web paths) — this button only mirrors the detected status and lets
+// you silence an in-progress alert. See acknowledgeAlert() on each engine.
 function wireHomeActions() {
-  els.startBtn.addEventListener("click", async () => {
+  els.statusBtn.addEventListener("click", async () => {
     if (isNative()) {
-      // Don't log/store the result here — startSession() on the Kotlin side
-      // already queues the same "Session démarrée" event and session record
-      // for drainEvents() to deliver, so doing both double-counted every
-      // manual start (and manual stop, below) in the Historique/Journal feed.
-      await window.Capacitor.Plugins.ParkingBgGeo.startManualSession();
+      await window.Capacitor.Plugins.ParkingBgGeo.acknowledgeAlert();
       await syncNativeEvents();
       return;
     }
-    engine.startSession("manual");
+    engine.acknowledgeAlert();
   });
-  els.stopBtn.addEventListener("click", async () => {
-    if (isNative()) {
-      await window.Capacitor.Plugins.ParkingBgGeo.endManualSession();
-      await syncNativeEvents();
-      return;
-    }
-    const current = Store.getCurrentSession();
-    if (current) engine.endSession(current, "manual");
-  });
+}
+
+/** Sets the status button's text and color:
+ *  - dormant (an ETA was given while stopped) — "En mouvement", orange,
+ *    regardless of the raw GPS state, since you've said you're about to
+ *    drive off, not parked.
+ *  - alert pending (unacknowledged) — red, text follows the raw state.
+ *  - otherwise — blue, text follows the raw state. */
+function renderStatusButton(state, alertPending, dormant) {
+  if (!els.statusBtn) return;
+  els.statusBtn.textContent = dormant || state === "above" ? "En mouvement" : "À l'arrêt";
+  els.statusBtn.classList.remove("btn-primary", "btn-danger", "btn-warn");
+  els.statusBtn.classList.add(dormant ? "btn-warn" : alertPending ? "btn-danger" : "btn-primary");
 }
 
 function wireEtaPrompt() {
@@ -434,24 +423,14 @@ function wireEtaPrompt() {
     const minutes = Number(els.etaMinutesInput.value);
     if (!Number.isFinite(minutes) || minutes < 0) return;
     if (isNative()) {
-      await window.Capacitor.Plugins.ParkingBgGeo.provideEta({ minutes });
+      const status = await window.Capacitor.Plugins.ParkingBgGeo.provideEta({ minutes });
+      if (status) updateDebugInfo(status);
     } else {
       engine.provideEta(minutes);
     }
     els.etaPromptCard.classList.add("hidden");
     els.etaMinutesInput.value = "";
   });
-}
-
-function showParkedUI() {
-  els.idlePanel.classList.add("hidden");
-  els.parkedPanel.classList.remove("hidden");
-}
-
-function showIdleUI() {
-  els.parkedPanel.classList.add("hidden");
-  els.idlePanel.classList.remove("hidden");
-  els.etaPromptCard.classList.add("hidden");
 }
 
 // ---------- Notifications ----------

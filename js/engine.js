@@ -67,6 +67,7 @@ class ParkingEngine {
     this.lastAboveTs = saved?.lastAboveTs ?? null; // most recent moment at/above the threshold (null until it's happened at least once)
     this.cas2Phase = saved?.cas2Phase ?? "none"; // "none" | "awaiting" | "dormant"
     this.dormantUntilTs = saved?.dormantUntilTs ?? null; // when a provided ETA's dormancy ends
+    this.alertPending = saved?.alertPending ?? false; // drives the status button's red/blue
   }
 
   /** Snapshots the fields a reload needs to resume exactly where it left off. */
@@ -77,6 +78,7 @@ class ParkingEngine {
       lastAboveTs: this.lastAboveTs,
       cas2Phase: this.cas2Phase,
       dormantUntilTs: this.dormantUntilTs,
+      alertPending: this.alertPending,
     });
   }
 
@@ -126,6 +128,7 @@ class ParkingEngine {
           const current = this.getCurrentSession();
           if (current) this.endSession(current, "auto-drive");
           else this.onEvent({ type: "leftUnconfirmed" }); // warn even with no tracked session
+          this.alertPending = true;
           this.onEvent({ type: "leftParking", belowDurationMs });
         }
       }
@@ -149,6 +152,7 @@ class ParkingEngine {
       confirmMs,
       cas2Phase: this.cas2Phase,
       dormantUntilTs: this.dormantUntilTs,
+      alertPending: this.alertPending,
     });
   }
 
@@ -162,13 +166,34 @@ class ParkingEngine {
       if (this.lastAboveTs !== null && now - this.lastAboveTs >= confirmMs) {
         this.cas2Phase = "awaiting";
         if (!this.getCurrentSession()) this.startSession("motion-auto");
+        this.alertPending = true;
         this.onEvent({ type: "stoppedTooLong" });
       }
       return;
     }
 
     // cas2Phase === "awaiting": already notified once — stay silent until
-    // cas 1 resets the cycle (driving off) or provideEta() goes dormant.
+    // cas 1 resets the cycle (driving off), acknowledgeAlert() clears it, or
+    // provideEta() goes dormant.
+  }
+
+  /** The status button's tap action — silences the current alert (red →
+   * blue) without ending the session or otherwise touching motion state;
+   * départ/arrivée are still decided purely from GPS. */
+  acknowledgeAlert() {
+    this.alertPending = false;
+    this._persistMotionState();
+    this.onEvent({
+      type: "speedUpdate",
+      speedKmh: null,
+      state: this.belowSinceTs !== null ? "below" : "above",
+      belowSinceTs: this.belowSinceTs,
+      lastAboveTs: this.lastAboveTs,
+      confirmMs: this.getSettings().confirmMinutes * 60000,
+      cas2Phase: this.cas2Phase,
+      dormantUntilTs: this.dormantUntilTs,
+      alertPending: this.alertPending,
+    });
   }
 
   /**
@@ -182,6 +207,9 @@ class ParkingEngine {
     const dormantMinutes = Math.max(0, etaMinutes - settings.confirmMinutes);
     this.dormantUntilTs = now + dormantMinutes * 60000;
     this.cas2Phase = "dormant";
+    // Giving an ETA counts as acknowledging the current alert — stays blue
+    // until dormancy ends and checkCas2() re-arms it (back to "awaiting").
+    this.alertPending = false;
     if (dormantMinutes === 0) {
       // Already past the confirm window — re-check right away instead of
       // waiting for the next GPS fix.
@@ -198,6 +226,7 @@ class ParkingEngine {
         confirmMs: settings.confirmMinutes * 60000,
         cas2Phase: this.cas2Phase,
         dormantUntilTs: this.dormantUntilTs,
+        alertPending: this.alertPending,
       });
     }
     this._persistMotionState();
@@ -232,6 +261,7 @@ class ParkingEngine {
     this.cas2Phase = "none";
     this.dormantUntilTs = null;
     this.lastAboveTs = null;
+    this.alertPending = false;
     this._persistMotionState();
     this.onEvent({ type: "sessionEnded", record, reason });
     return record;

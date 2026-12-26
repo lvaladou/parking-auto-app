@@ -28,20 +28,21 @@ moyen de paiement. Toutes les données restent en local sur l'appareil
    puis `http://localhost:8000` (la géoloc fonctionne aussi sur `localhost` en
    HTTP).
 2. Autoriser la géolocalisation, puis les notifications si proposé.
-3. Sur l'écran **Accueil** : dès que l'arrivée est confirmée (voir règle
-   ci-dessous), l'app **démarre le suivi toute seule** et vous demande si
-   vous avez payé. Vous pouvez aussi démarrer manuellement avec "Je me gare
-   ici".
+3. Sur l'écran **Accueil**, un bouton-statut affiche « En mouvement » ou
+   « À l'arrêt » selon ce que le suivi détecte, et change de couleur :
+   rouge tant qu'une alerte n'a pas été confirmée (le toucher la confirme et
+   arrête les rappels, sans changer le texte), bleu sinon. Le suivi
+   lui-même démarre et s'arrête **automatiquement**, sans action requise.
 4. Le suivi s'arrête **automatiquement**, immédiatement au moment où vous
    redémarrez (si l'arrêt précédent avait duré au moins N minutes).
 5. **Embouteillage** : si le rappel « as-tu payé ? » apparaît alors que vous
    êtes juste bloqué dans le trafic, indiquez dans combien de minutes vous
-   pensez arriver — l'app se tait jusque-là (moins le délai de confirmation),
-   puis revérifie. Sans réponse, elle relance le rappel toutes les 30
-   secondes (tant que l'app reste active) jusqu'à ce que vous répondiez ou
-   repartiez.
-6. **Historique** liste les stationnements passés avec durée, et la façon
-   dont le suivi a démarré/s'est terminé (auto ou manuel).
+   pensez arriver — le bouton passe alors à « En mouvement » en orange et
+   l'app se tait jusque-là (moins le délai de confirmation), puis revérifie.
+   Sans réponse, elle relance le rappel régulièrement (intervalle
+   configurable) jusqu'à ce que vous répondiez ou repartiez.
+6. **Historique** liste les stationnements passés avec durée et la façon
+   dont le suivi a démarré/s'est terminé.
 
 ## La règle de détection
 
