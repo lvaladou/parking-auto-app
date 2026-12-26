@@ -11,7 +11,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 31 · 2026-12-26";
+const APP_VERSION = "build 32 · 2026-12-26";
 
 const els = {};
 let watchId = null;
@@ -135,7 +135,7 @@ function cacheEls() {
     "setSpeedThreshold", "setSpeedThresholdVal",
     "setConfirmMinutes", "setConfirmMinutesVal",
     "setNagInterval", "setNagIntervalVal",
-    "setNotif", "exportBtn", "resetBtn",
+    "exportBtn", "resetBtn",
   ].forEach((id) => (els[id] = document.getElementById(id)));
 }
 
@@ -295,9 +295,8 @@ async function syncNativeEvents() {
 async function updateNotifPermUI() {
   if (isNative()) {
     const perm = await window.Capacitor.Plugins.LocalNotifications.checkPermissions();
-    const enabled = Store.getSettings().notificationsEnabled;
-    els.notifPermCard?.classList.toggle("hidden", perm.display !== "prompt" || !enabled);
-    els.notifDeniedCard?.classList.toggle("hidden", perm.display !== "denied" || !enabled);
+    els.notifPermCard?.classList.toggle("hidden", perm.display !== "prompt");
+    els.notifDeniedCard?.classList.toggle("hidden", perm.display !== "denied");
     return;
   }
   if (!("Notification" in window)) {
@@ -306,8 +305,8 @@ async function updateNotifPermUI() {
     return;
   }
   const perm = Notification.permission;
-  els.notifPermCard.classList.toggle("hidden", perm !== "default" || !Store.getSettings().notificationsEnabled);
-  els.notifDeniedCard.classList.toggle("hidden", perm !== "denied" || !Store.getSettings().notificationsEnabled);
+  els.notifPermCard.classList.toggle("hidden", perm !== "default");
+  els.notifDeniedCard.classList.toggle("hidden", perm !== "denied");
 }
 
 function onPositionError(err) {
@@ -539,8 +538,6 @@ async function attemptNativeNotification(title, body) {
 }
 
 async function notify(title, body) {
-  const settings = Store.getSettings();
-  if (!settings.notificationsEnabled) return;
   const trail = await attemptNotification(title, body);
   console.log("notify() —", trail.join(" | "));
 }
@@ -592,7 +589,6 @@ function wireSettingsTab() {
   els.setSpeedThreshold.addEventListener("input", saveSettingsFromForm);
   els.setConfirmMinutes.addEventListener("input", saveSettingsFromForm);
   els.setNagInterval.addEventListener("input", saveSettingsFromForm);
-  els.setNotif.addEventListener("change", saveSettingsFromForm);
 
   els.testNotifBtn.addEventListener("click", async () => {
     els.notifDiag.textContent = "Test en cours…";
@@ -627,7 +623,6 @@ function loadSettingsIntoForm() {
   els.setConfirmMinutesVal.textContent = `${s.confirmMinutes} min`;
   els.setNagInterval.value = s.nagIntervalSeconds;
   els.setNagIntervalVal.textContent = `${s.nagIntervalSeconds} s`;
-  els.setNotif.checked = s.notificationsEnabled;
 }
 
 function saveSettingsFromForm() {
@@ -639,7 +634,6 @@ function saveSettingsFromForm() {
     speedThresholdKmh: Number(els.setSpeedThreshold.value),
     confirmMinutes: Number(els.setConfirmMinutes.value),
     nagIntervalSeconds: Number(els.setNagInterval.value),
-    notificationsEnabled: els.setNotif.checked,
     watchAccuracy: "high",
   };
   Store.setSettings(settings);

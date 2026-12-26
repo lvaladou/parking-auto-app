@@ -12,7 +12,6 @@ const STORAGE_KEYS = {
 const EVENT_LOG_MAX_ENTRIES = 300;
 
 const DEFAULT_SETTINGS = {
-  notificationsEnabled: true,
   watchAccuracy: "high", // "high" | "balanced"
   speedThresholdKmh: 25, // single threshold used both ways (see js/engine.js for the asymmetric rule)
   confirmMinutes: 2, // minutes below/since the threshold before firing an alert
