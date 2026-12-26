@@ -106,36 +106,36 @@
     </section>
 
     <details class="card">
-      <summary>À savoir</summary>
+      <summary>Guide d'utilisation</summary>
       <p class="hint">
-        <strong>Version 1 — modèle simplifié :</strong> pas de zones ni de tarifs pour l'instant.
-        L'app suppose que tout endroit où vous vous arrêtez après avoir conduit est payant, et se
-        contente de mesurer la durée du stationnement. Pas de paiement réel non plus : c'est un
-        suivi + rappel, pas un moyen de paiement.
+        L'app détecte en arrière-plan quand vous partez en voiture et quand vous vous arrêtez, pour
+        vous rappeler de penser à votre stationnement. Modèle volontairement simple : pas de zones,
+        pas de tarifs, pas de paiement réel — juste un suivi et des rappels.
       </p>
       <p class="hint">
-        <strong>Comment ça se déclenche :</strong> un seul seuil de vitesse (25 km/h par défaut), utilisé
-        différemment dans chaque sens.
+        <strong>1. Activez la surveillance</strong> sur cette page pour que la détection tourne en
+        arrière-plan, même l'app fermée.
       </p>
       <p class="hint">
-        <strong>Le bouton de la page d'accueil</strong> affiche le statut détecté — « En mouvement » ou
-        « À l'arrêt » — et change de couleur selon qu'une alerte est en cours (rouge) ou non (bleu).
-        Le toucher pendant qu'il est rouge confirme l'alerte et arrête les rappels ; le texte ne
-        change pas, seule la couleur passe au bleu.
+        <strong>2. Le bouton de statut</strong> affiche ce qui est détecté, avec un code couleur :<br>
+        🔵 Bleu — tout est normal, rien à faire.<br>
+        🔴 Rouge — une alerte attend votre confirmation (« as-tu payé ? » ou « as-tu arrêté ton
+        paiement ? »). Touchez le bouton pour la confirmer et arrêter les rappels — le texte ne
+        change pas, seule la couleur passe au bleu.<br>
+        🟠 Orange — vous avez indiqué être bloqué dans le trafic ; l'app patiente avant de revérifier.
       </p>
       <p class="hint">
-        <strong>Départ</strong> — dès que la vitesse atteint le seuil, <em>à condition</em> d'être restée
-        en dessous sans interruption pendant le délai réglé juste avant : le statut passe à « En
-        mouvement » en rouge, et l'app demande aussitôt « as-tu arrêté ton paiement ? », puis
-        redemande régulièrement jusqu'à ce que vous confirmiez.
+        <strong>3. Bloqué dans le trafic ?</strong> Si l'alerte « as-tu payé ? » apparaît alors que
+        vous n'êtes pas vraiment arrivé, indiquez dans combien de minutes vous comptez arriver —
+        l'app arrête de vous relancer jusque-là, puis revérifie.
       </p>
       <p class="hint">
-        <strong>Arrivée</strong> — une fois la vitesse atteinte au moins une fois, si elle ne la
-        ratteint plus pendant le délai réglé (peu importe les variations en dessous entre-temps), le
-        statut passe à « À l'arrêt » en rouge, et l'app demande « as-tu bien pensé à payer ton
-        stationnement ? ». Sans réponse, elle redemande régulièrement jusqu'à ce que vous confirmiez,
-        repartiez (le cycle se réinitialise), ou indiquiez un temps d'attente estimé (ex. bloqué
-        dans le trafic — l'alerte se met en pause sans vous faire confirmer).
+        <strong>4. Réglages</strong> vous permettent d'ajuster le seuil de vitesse, le délai avant
+        confirmation et la fréquence des rappels selon vos habitudes de conduite.
+      </p>
+      <p class="hint">
+        <strong>5. Historique</strong> garde la trace de vos stationnements et de ce que l'app a fait
+        entre-temps (démarrages, détections, rappels).
       </p>
       <p class="hint">
         <strong>Limite technique :</strong> dans la version web (PWA), les navigateurs (surtout sur iPhone)
