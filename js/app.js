@@ -11,7 +11,7 @@
 
 // Bumped on every deploy — shown on screen so you can confirm you're
 // actually running the latest version (not a stale cached/installed copy).
-const APP_VERSION = "build 30 · 2026-12-24";
+const APP_VERSION = "build 31 · 2026-12-26";
 
 const els = {};
 let watchId = null;
@@ -409,26 +409,20 @@ function updateDebugInfo(event) {
 function wireHomeActions() {
   els.startBtn.addEventListener("click", async () => {
     if (isNative()) {
-      const { session } = await window.Capacitor.Plugins.ParkingBgGeo.startManualSession();
-      if (session) {
-        Store.setCurrentSession(session);
-        showParkedUI();
-        logEvent("Session démarrée (manuel)");
-      }
+      // Don't log/store the result here — startSession() on the Kotlin side
+      // already queues the same "Session démarrée" event and session record
+      // for drainEvents() to deliver, so doing both double-counted every
+      // manual start (and manual stop, below) in the Historique/Journal feed.
+      await window.Capacitor.Plugins.ParkingBgGeo.startManualSession();
+      await syncNativeEvents();
       return;
     }
     engine.startSession("manual");
   });
   els.stopBtn.addEventListener("click", async () => {
     if (isNative()) {
-      const { record } = await window.Capacitor.Plugins.ParkingBgGeo.endManualSession();
-      if (record) {
-        Store.addSession(record);
-        Store.setCurrentSession(null);
-        showIdleUI();
-        renderHistory();
-        logEvent(`Session terminée (${Math.round(record.durationMs / 60000)} min, manuel)`);
-      }
+      await window.Capacitor.Plugins.ParkingBgGeo.endManualSession();
+      await syncNativeEvents();
       return;
     }
     const current = Store.getCurrentSession();
